@@ -2,7 +2,11 @@ import { SEVERITY_LEVELS } from '../config.js';
 
 export const DEPARTMENTS = ['GV', 'EC', 'AC', 'B2B'];
 export const SUPPORTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
+export const SUPPORTED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB sau nén cho localStorage
+export const MAX_MEDIA_BYTES = 150 * 1024 * 1024; // 150MB tối đa cho tệp tải lên
+export const LARGE_VIDEO_THRESHOLD_BYTES = 15 * 1024 * 1024; // >= 15MB dùng Resumable Chunked Upload
+export const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4MB mỗi mảnh (bội số của 256KB)
 
 /**
  * Kiểm tra chuỗi có phải URL http:// hoặc https:// hợp lệ hay không.
@@ -22,35 +26,123 @@ export function isValidHttpUrl(value) {
 }
 
 /**
- * Kiểm tra file ảnh upload có đúng định dạng hỗ trợ (.png, .jpg, .jpeg, .webp) và dung lượng cho phép.
- * @param {{ type?: string, name?: string, size?: number }} file
- * @returns {{ ok: boolean, message?: string }}
+ * Định dạng dung lượng tệp sang chuỗi dễ đọc (KB / MB).
+ * @param {number} bytes
+ * @returns {string}
  */
-export function validateImageFile(file) {
+export function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n <= 0) return '0 KB';
+  if (n < 1024 * 1024) {
+    return `${Math.max(1, Math.round(n / 1024))} KB`;
+  }
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Chuyển đổi link xem Google Drive sang link tải trực tiếp.
+ * Nếu không phải link Google Drive thì trả về nguyên bản.
+ * @param {string} url
+ * @returns {string}
+ */
+export function toDirectDriveDownloadUrl(url) {
+  const raw = String(url ?? '').trim();
+  if (!raw) return '';
+
+  const fileMatch = raw.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  if (fileMatch) {
+    return `https://drive.google.com/uc?export=download&id=${fileMatch[1]}`;
+  }
+
+  const openMatch = raw.match(/drive\.google\.com\/(?:open|uc)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i);
+  if (openMatch) {
+    return `https://drive.google.com/uc?export=download&id=${openMatch[1]}`;
+  }
+
+  return raw;
+}
+
+/**
+ * Tạo tên file tải về theo mẫu [Ma_phieu]_[Ten_file_goc].
+ * @param {string} ticketId
+ * @param {string} fileName
+ * @param {string} [fallbackName]
+ * @returns {string}
+ */
+export function buildEvidenceDownloadName(ticketId, fileName, fallbackName = 'bang-chung.png') {
+  const cleanId = String(ticketId ?? '').replace(/^#/, '').trim();
+  const cleanFile = String(fileName ?? '').trim() || fallbackName;
+  return cleanId ? `${cleanId}_${cleanFile}` : cleanFile;
+}
+
+/**
+ * Kiểm tra tệp bằng chứng (Ảnh: .png, .jpg, .jpeg, .webp | Video: .mp4, .webm, .mov) tối đa 25MB.
+ * @param {{ type?: string, name?: string, size?: number }} file
+ * @returns {{ ok: boolean, mediaKind?: 'image' | 'video', message?: string }}
+ */
+export function validateEvidenceFile(file) {
   if (!file) {
-    return { ok: false, message: 'Chưa chọn tệp ảnh.' };
+    return { ok: false, message: 'Chưa chọn tệp bằng chứng.' };
   }
 
   const type = String(file.type || '').toLowerCase();
   const name = String(file.name || '').toLowerCase();
-  const validByMime = SUPPORTED_IMAGE_TYPES.includes(type);
-  const validByExt = /\.(png|jpe?g|webp)$/i.test(name);
 
-  if (!validByMime && !validByExt) {
+  const isImg =
+    SUPPORTED_IMAGE_TYPES.includes(type) || /\.(png|jpe?g|webp)$/i.test(name);
+  const isVid =
+    SUPPORTED_VIDEO_TYPES.includes(type) || /\.(mp4|webm|mov)$/i.test(name);
+
+  if (!isImg && !isVid) {
+    return {
+      ok: false,
+      message:
+        'Chỉ hỗ trợ ảnh (.png, .jpg, .jpeg, .webp) hoặc video (.mp4, .webm, .mov).',
+    };
+  }
+
+  if (typeof file.size === 'number' && file.size > MAX_MEDIA_BYTES) {
+    return {
+      ok: false,
+      message: 'Tệp quá lớn (vượt quá 150MB). Vui lòng nén nhỏ hơn hoặc dán link Google Drive.',
+    };
+  }
+
+  return { ok: true, mediaKind: isVid ? 'video' : 'image' };
+}
+
+/**
+ * Alias tương thích ngược cho validateImageFile.
+ * @param {{ type?: string, name?: string, size?: number }} file
+ */
+export function validateImageFile(file) {
+  const res = validateEvidenceFile(file);
+  if (!res.ok) return res;
+  if (res.mediaKind !== 'image') {
     return {
       ok: false,
       message: 'Chỉ hỗ trợ ảnh định dạng .png, .jpg, .jpeg hoặc .webp.',
     };
   }
+  return res;
+}
 
-  if (typeof file.size === 'number' && file.size > MAX_IMAGE_BYTES * 5) {
-    return {
-      ok: false,
-      message: 'Ảnh gốc quá lớn (vượt quá 10MB). Vui lòng chọn ảnh nhỏ hơn hoặc dán link Google Drive.',
+/**
+ * Đọc tệp (video/ảnh) sang Data URL Base64 trong bộ nhớ phiên (không lưu video vào localStorage).
+ * @param {File} file
+ * @returns {Promise<{ ok: boolean, dataUrl?: string, message?: string }>}
+ */
+export function readFileAsDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => {
+      resolve({ ok: false, message: 'Không thể đọc tệp từ thiết bị. Vui lòng thử lại.' });
     };
-  }
-
-  return { ok: true };
+    reader.onload = () => {
+      resolve({ ok: true, dataUrl: String(reader.result || '') });
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 /**
@@ -133,6 +225,7 @@ export function validateTicketForm(input) {
   const errorUrl = String(input.errorUrl ?? '').trim();
   const evidenceLink = String(input.evidenceLink ?? '').trim();
   const evidenceImageBase64 = String(input.evidenceImageBase64 ?? '').trim();
+  const evidenceVideoName = String(input.evidenceVideoName ?? '').trim();
 
   if (!DEPARTMENTS.includes(department)) {
     errors.department = 'Vui lòng chọn bộ phận (GV, EC, AC hoặc B2B).';
@@ -151,9 +244,9 @@ export function validateTicketForm(input) {
   }
 
   const hasLink = Boolean(evidenceLink);
-  const hasImage = Boolean(evidenceImageBase64);
-  if (!hasLink && !hasImage) {
-    errors.evidence = 'Vui lòng dán link bằng chứng hoặc tải lên ít nhất 1 ảnh chụp màn hình.';
+  const hasMedia = Boolean(evidenceImageBase64 || evidenceVideoName);
+  if (!hasLink && !hasMedia) {
+    errors.evidence = 'Vui lòng dán link bằng chứng hoặc tải lên ít nhất 1 ảnh/video.';
   } else if (hasLink && !isValidHttpUrl(evidenceLink)) {
     errors.evidence = 'Link bằng chứng phải bắt đầu bằng http:// hoặc https://.';
   }

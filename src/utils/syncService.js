@@ -157,7 +157,14 @@ export async function createTicketRemote(ticket, options = {}) {
       };
     }
 
-    return { ok: true, id: data.id || ticket.id };
+    const fileUrl = String(data.fileUrl || data.evidenceUrl || '').trim();
+    return {
+      ok: true,
+      id: data.id || ticket.id,
+      fileUrl,
+      downloadUrl: String(data.downloadUrl || '').trim(),
+      evidenceUrl: fileUrl,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -225,4 +232,166 @@ export async function updateTicketRemote(payload, options = {}) {
           : 'Lỗi mạng khi cập nhật Google Sheets.',
     };
   }
+}
+
+/**
+ * Khởi tạo phiên Google Drive Resumable Upload thông qua Apps Script.
+ * @param {{ fileName: string, mimeType: string, fileSize: number, origin?: string }} meta
+ * @param {{ webhookUrl?: string, storage?: Storage, fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
+ */
+export async function initResumableUploadRemote(meta, options = {}) {
+  const webhookUrl = options.webhookUrl ?? getWebhookUrl(options.storage);
+  if (!webhookUrl) {
+    return {
+      ok: false,
+      errorCode: 'WEBHOOK_NOT_CONFIGURED',
+      message: 'Chưa cấu hình URL Google Apps Script Webhook.',
+    };
+  }
+
+  try {
+    const data = await requestWithTimeout(
+      webhookUrl,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'initResumableUpload',
+          fileName: meta.fileName,
+          mimeType: meta.mimeType,
+          fileSize: meta.fileSize,
+          origin: meta.origin || '',
+        }),
+      },
+      options
+    );
+
+    if (!data || !data.ok || !data.uploadUrl) {
+      return {
+        ok: false,
+        message: data?.message || 'Không thể khởi tạo phiên tải video lên Google Drive.',
+      };
+    }
+
+    return { ok: true, uploadUrl: String(data.uploadUrl) };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err?.name === 'AbortError'
+          ? 'Khởi tạo upload Google Drive quá thời gian chờ.'
+          : 'Lỗi mạng khi khởi tạo upload Google Drive.',
+    };
+  }
+}
+
+/**
+ * Cấp quyền xem công khai (Anyone with the link) cho tệp đã tải lên Drive.
+ * @param {string} fileId
+ * @param {{ webhookUrl?: string, storage?: Storage, fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
+ */
+export async function setPublicPermissionRemote(fileId, options = {}) {
+  const webhookUrl = options.webhookUrl ?? getWebhookUrl(options.storage);
+  if (!webhookUrl) {
+    return { ok: false, message: 'Chưa cấu hình URL Google Apps Script Webhook.' };
+  }
+
+  try {
+    const data = await requestWithTimeout(
+      webhookUrl,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'setPublicPermission', fileId }),
+      },
+      options
+    );
+    if (!data || !data.ok) {
+      return { ok: false, message: data?.message || 'Không thể mở quyền xem công khai trên Drive.' };
+    }
+    return {
+      ok: true,
+      fileId: data.fileId || fileId,
+      fileUrl: String(data.fileUrl || ''),
+      downloadUrl: String(data.downloadUrl || ''),
+    };
+  } catch {
+    return { ok: false, message: 'Lỗi mạng khi cấp quyền xem file trên Drive.' };
+  }
+}
+
+/**
+ * Cắt nhỏ file video thành từng mảnh 4MB và tải tuần tự lên uploadUrl của Google Drive.
+ * @param {{
+ *   file: Blob,
+ *   uploadUrl: string,
+ *   chunkSize?: number,
+ *   onProgress?: (percent: number) => void,
+ *   fetchImpl?: typeof fetch
+ * }} params
+ */
+export async function uploadFileInChunksToDrive({
+  file,
+  uploadUrl,
+  chunkSize = 4 * 1024 * 1024,
+  onProgress,
+  fetchImpl,
+}) {
+  const doFetch = fetchImpl || globalThis.fetch;
+  if (typeof doFetch !== 'function') {
+    return { ok: false, message: 'Trình duyệt không hỗ trợ fetch.' };
+  }
+
+  const total = file.size;
+  let start = 0;
+
+  while (start < total) {
+    const end = Math.min(start + chunkSize, total);
+    const chunk = file.slice(start, end);
+    const contentRange = `bytes ${start}-${end - 1}/${total}`;
+
+    let response;
+    try {
+      response = await doFetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Range': contentRange,
+        },
+        body: chunk,
+      });
+    } catch {
+      return {
+        ok: false,
+        message: 'Mất kết nối mạng trong quá trình tải video lên Google Drive.',
+      };
+    }
+
+    // 308 Resume Incomplete cho mảnh trung gian; 200/201 cho mảnh cuối cùng
+    if (response.status === 308) {
+      start = end;
+      onProgress?.(Math.min(99, Math.round((end / total) * 100)));
+      continue;
+    }
+
+    if (response.ok) {
+      let json = {};
+      try {
+        json = await response.json();
+      } catch {
+        json = {};
+      }
+      onProgress?.(100);
+      if (!json.id) {
+        return { ok: false, message: 'Google Drive không trả về fileId sau khi tải xong.' };
+      }
+      return { ok: true, fileId: String(json.id) };
+    }
+
+    return {
+      ok: false,
+      message: `Lỗi tải video lên Google Drive (HTTP ${response.status}).`,
+    };
+  }
+
+  return { ok: false, message: 'Không thể hoàn tất tải video lên Google Drive.' };
 }

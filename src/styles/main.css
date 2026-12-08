@@ -452,12 +452,50 @@ body {
   background: #f9fafb;
 }
 
-.evidence-preview-box img {
-  max-width: 120px;
-  max-height: 90px;
+.evidence-preview-box img,
+.evidence-preview-box video {
+  max-width: 220px;
+  max-height: 150px;
   border-radius: 6px;
   object-fit: cover;
   border: 1px solid var(--border);
+  background: #000000;
+}
+
+.evidence-preview-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.upload-progress-box {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #b7e6da;
+  background: var(--brand-soft);
+  border-radius: var(--radius);
+}
+
+.upload-progress-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-teal-dark);
+  margin-bottom: 6px;
+}
+
+.upload-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #dce1e5;
+  overflow: hidden;
+}
+
+.upload-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand-teal);
+  transition: width 0.2s ease;
 }
 
 .btn-remove-img {
@@ -554,8 +592,39 @@ body {
   background: #0369a1;
 }
 
-.btn-zalo-copy.btn-copied {
+.btn-zalo-copy.btn-step2,
+.btn-secondary.btn-step2 {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+.btn-zalo-copy.btn-step2:hover,
+.btn-secondary.btn-step2:hover {
+  background: #b45309;
+}
+
+.btn-zalo-copy.btn-copied,
+.btn-secondary.btn-copied {
   background: var(--brand-teal-dark);
+  border-color: var(--brand-teal-dark);
+  color: #ffffff;
+}
+
+.btn-text-link {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--brand-teal-dark);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.btn-text-link:hover {
+  color: var(--primary-hover);
 }
 
 .btn-submit {
@@ -846,7 +915,32 @@ body {
   word-break: break-all;
 }
 
-.image-modal-content img {
+.image-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-teal-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: var(--brand-teal);
+  color: #ffffff;
+  font-weight: 700;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-teal-download:hover {
+  background: var(--brand-teal-dark);
+}
+
+.image-modal-content img,
+.image-modal-content video {
   max-width: 100%;
   max-height: 75vh;
   object-fit: contain;
@@ -973,6 +1067,17 @@ body {
 .severity-low {
   background: #f3f4f6;
   color: var(--text-heading);
+}
+
+.media-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: #f3f4f6;
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 
 /* Admin IT: PIN Gate, Webhook Settings, KPI & Dept Breakdown */

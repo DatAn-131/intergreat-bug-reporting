@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
   isValidHttpUrl,
   validateImageFile,
+  validateEvidenceFile,
+  formatFileSize,
+  toDirectDriveDownloadUrl,
+  buildEvidenceDownloadName,
   validateTicketForm,
   generateTicketId,
 } from './ticketUtils.js';
@@ -22,10 +26,58 @@ test('validateImageFile chấp nhận .png/.jpg/.webp và từ chối định d�
 
   const pdfRes = validateImageFile({ type: 'application/pdf', name: 'doc.pdf', size: 1024 });
   assert.equal(pdfRes.ok, false);
-  assert.match(pdfRes.message, /\.png, \.jpg, \.jpeg hoặc \.webp/);
+  assert.match(pdfRes.message, /\.png, \.jpg, \.jpeg, \.webp/);
 
-  const hugeRes = validateImageFile({ type: 'image/png', name: 'big.png', size: 15 * 1024 * 1024 });
+  const hugeRes = validateImageFile({ type: 'image/png', name: 'big.png', size: 151 * 1024 * 1024 });
   assert.equal(hugeRes.ok, false);
+});
+
+test('validateEvidenceFile hỗ trợ video .mov/.mp4/.webm tối đa 150MB và từ chối quá dung lượng', () => {
+  const movRes = validateEvidenceFile({
+    type: 'video/quicktime',
+    name: 'screen.mov',
+    size: 100 * 1024 * 1024,
+  });
+  assert.equal(movRes.ok, true);
+  assert.equal(movRes.mediaKind, 'video');
+
+  const mp4Res = validateEvidenceFile({
+    type: 'video/mp4',
+    name: 'bug.mp4',
+    size: 5 * 1024 * 1024,
+  });
+  assert.equal(mp4Res.ok, true);
+  assert.equal(mp4Res.mediaKind, 'video');
+
+  const overRes = validateEvidenceFile({
+    type: 'video/mp4',
+    name: 'too-big.mp4',
+    size: 151 * 1024 * 1024,
+  });
+  assert.equal(overRes.ok, false);
+  assert.match(overRes.message, /150MB/);
+
+  assert.equal(formatFileSize(512000), '500 KB');
+  assert.equal(formatFileSize(2 * 1024 * 1024), '2.0 MB');
+});
+
+test('toDirectDriveDownloadUrl và buildEvidenceDownloadName tạo link tải và tên file chuẩn', () => {
+  assert.equal(
+    toDirectDriveDownloadUrl('https://drive.google.com/file/d/1AbCDefG123/view?usp=drivesdk'),
+    'https://drive.google.com/uc?export=download&id=1AbCDefG123'
+  );
+  assert.equal(
+    toDirectDriveDownloadUrl('https://drive.google.com/open?id=XYZ987'),
+    'https://drive.google.com/uc?export=download&id=XYZ987'
+  );
+  assert.equal(
+    toDirectDriveDownloadUrl('https://imgur.com/abc.png'),
+    'https://imgur.com/abc.png'
+  );
+  assert.equal(
+    buildEvidenceDownloadName('#ERR-20261208-TE8G', 'bang-chung.png'),
+    'ERR-20261208-TE8G_bang-chung.png'
+  );
 });
 
 test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; Link lỗi không bắt buộc nhưng phải đúng URL nếu có nhập', () => {
@@ -69,6 +121,13 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; 
     evidenceImageBase64: 'data:image/jpeg;base64,/9j/4AAQ',
   });
   assert.equal(validWithImage.valid, true);
+
+  const validWithVideo = validateTicketForm({
+    department: 'AC',
+    studentInfo: 'Phạm D',
+    evidenceVideoName: 'loi-he-thong.mov',
+  });
+  assert.equal(validWithVideo.valid, true);
 
   const badEvidenceUrl = validateTicketForm({
     department: 'B2B',

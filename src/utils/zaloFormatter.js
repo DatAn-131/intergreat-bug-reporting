@@ -32,13 +32,27 @@ export function formatDateTimeVN(value) {
  */
 export function formatZaloMessage(ticket) {
   const link = String(ticket.evidenceLink ?? '').trim();
+  const driveUrl = String(ticket.evidenceDriveUrl ?? '').trim();
   const imageName = String(ticket.evidenceImageName ?? '').trim();
+  const videoName = String(ticket.evidenceVideoName ?? '').trim();
+  const isVideo = ticket.evidenceMediaKind === 'video' || Boolean(videoName);
+  const primaryMediaUrl = driveUrl || link;
 
   let evidenceText = '';
-  if (link && imageName) {
-    evidenceText = `${link} (kèm ảnh: ${imageName})`;
-  } else if (link) {
-    evidenceText = link;
+  if (isVideo) {
+    if (primaryMediaUrl && videoName) {
+      evidenceText = `${primaryMediaUrl} (Video: ${videoName})`;
+    } else if (primaryMediaUrl) {
+      evidenceText = primaryMediaUrl;
+    } else {
+      evidenceText = `[Video đính kèm: ${videoName}]`;
+    }
+  } else if (link && driveUrl) {
+    evidenceText = `${link} (Drive: ${driveUrl})`;
+  } else if (primaryMediaUrl && imageName) {
+    evidenceText = `${primaryMediaUrl} (kèm ảnh: ${imageName})`;
+  } else if (primaryMediaUrl) {
+    evidenceText = primaryMediaUrl;
   } else if (imageName) {
     evidenceText = `[Đã đính kèm ảnh: ${imageName}]`;
   } else {
@@ -70,7 +84,77 @@ export function formatZaloMessage(ticket) {
     lines.push(`• Thời gian: ${formattedTime}`);
   }
 
+  if (isVideo) {
+    lines.push(`🎥 Video bằng chứng: ${primaryMediaUrl || videoName}`);
+  } else if (primaryMediaUrl) {
+    lines.push(`📎 Ảnh/Video lỗi: ${primaryMediaUrl}`);
+  }
+
   return lines.join('\n');
+}
+
+/**
+ * Chuyển đổi ảnh Data URL (JPG/WebP/PNG) sang PNG Blob chuẩn giữ nguyên 100% độ phân giải gốc.
+ * @param {string} dataUrl
+ * @returns {Promise<Blob | null>}
+ */
+export function dataUrlToPngBlob(dataUrl) {
+  if (!dataUrl || typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0);
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Sao chép hình ảnh bằng chứng gốc nguyên bản (image/png) vào Clipboard để dán vào Zalo.
+ * @param {string} dataUrl
+ * @returns {Promise<{ ok: boolean, message: string }>}
+ */
+export async function copyImageToClipboard(dataUrl) {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    return {
+      ok: false,
+      message:
+        'Trình duyệt hiện tại chưa hỗ trợ copy ảnh trực tiếp. Vui lòng dùng Chrome/Edge trên máy tính hoặc dùng link Drive.',
+    };
+  }
+
+  try {
+    const pngBlob = await dataUrlToPngBlob(dataUrl);
+    if (!pngBlob) {
+      return { ok: false, message: 'Không thể xử lý ảnh để sao chép.' };
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return {
+      ok: true,
+      message: 'Đã copy hình ảnh gốc! Bấm Ctrl + V vào Zalo để đính kèm ảnh.',
+    };
+  } catch {
+    return {
+      ok: false,
+      message: 'Không thể copy ảnh vào clipboard (trình duyệt từ chối quyền).',
+    };
+  }
 }
 
 /**

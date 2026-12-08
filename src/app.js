@@ -12,7 +12,14 @@ import {
 } from './utils/storage.js';
 import {
   DEPARTMENTS,
+  LARGE_VIDEO_THRESHOLD_BYTES,
+  UPLOAD_CHUNK_BYTES,
   compressImageToBase64,
+  validateEvidenceFile,
+  readFileAsDataUrl,
+  formatFileSize,
+  toDirectDriveDownloadUrl,
+  buildEvidenceDownloadName,
   validateTicketForm,
   generateTicketId,
 } from './utils/ticketUtils.js';
@@ -20,6 +27,7 @@ import {
   formatDateTimeVN,
   formatZaloMessage,
   copyTextToClipboard,
+  copyImageToClipboard,
 } from './utils/zaloFormatter.js';
 import { exportTicketsToExcel } from './utils/excelExport.js';
 import {
@@ -28,14 +36,107 @@ import {
   createTicketRemote,
   fetchTicketsRemote,
   updateTicketRemote,
+  initResumableUploadRemote,
+  uploadFileInChunksToDrive,
+  setPublicPermissionRemote,
 } from './utils/syncService.js';
 import { computeAdminStats } from './utils/adminStats.js';
 import { renderQrToCanvas } from './utils/qrGenerator.js';
 
 const formState = {
+  mediaKind: '',
   evidenceImageName: '',
   evidenceImageBase64: '',
+  evidenceVideoName: '',
+  evidenceVideoSize: 0,
+  videoObjectUrl: '',
+  videoFile: null,
 };
+
+const sessionVideoMap = new Map();
+
+function createTwoStepCopyController(btn, { defaultLabel, onFeedback }) {
+  let step = 1;
+  let resetTimer = null;
+
+  function reset() {
+    step = 1;
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+    if (btn) {
+      btn.textContent = defaultLabel;
+      btn.classList.remove('btn-step2', 'btn-copied');
+    }
+  }
+
+  async function handleClick(ticket, fallbackText = '') {
+    if (!btn) return;
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+
+    const hasLocalImage = Boolean(ticket?.evidenceImageBase64);
+
+    // Nhịp 2: Copy hình ảnh bằng chứng gốc nguyên bản
+    if (hasLocalImage && step === 2) {
+      btn.disabled = true;
+      btn.textContent = 'Đang copy ảnh...';
+      const imgRes = await copyImageToClipboard(ticket.evidenceImageBase64);
+      btn.disabled = false;
+
+      if (!imgRes.ok) {
+        onFeedback?.(imgRes.message, true);
+        reset();
+        return;
+      }
+
+      step = 1;
+      btn.classList.remove('btn-step2');
+      btn.classList.add('btn-copied');
+      btn.textContent = '✓ Đã copy ảnh! Dán (Ctrl + V) vào Zalo';
+      onFeedback?.(imgRes.message, false);
+
+      resetTimer = setTimeout(() => {
+        reset();
+      }, 5000);
+      return;
+    }
+
+    // Nhịp 1 (hoặc phiếu không có ảnh): Copy văn bản chuẩn hóa
+    const zaloText = ticket?.id ? formatZaloMessage(ticket) : fallbackText;
+    const textOk = await copyTextToClipboard(zaloText);
+    if (!textOk) {
+      btn.textContent = 'Không thể copy tự động';
+      onFeedback?.('Không thể copy tự động. Vui lòng copy thủ công.', true);
+      return;
+    }
+
+    if (hasLocalImage) {
+      step = 2;
+      btn.classList.remove('btn-copied');
+      btn.classList.add('btn-step2');
+      btn.textContent = 'Bước 2: Copy hình ảnh đính kèm';
+      onFeedback?.(
+        'Đã copy nội dung tin nhắn! Hãy dán (Ctrl + V) vào Zalo rồi bấm nút này lần nữa để copy tiếp hình ảnh.',
+        false
+      );
+    } else {
+      step = 1;
+      btn.classList.remove('btn-step2');
+      btn.classList.add('btn-copied');
+      btn.textContent = 'Đã copy!';
+      onFeedback?.('Đã copy mẫu gửi Zalo!', false);
+      resetTimer = setTimeout(() => {
+        reset();
+      }, 2000);
+    }
+  }
+
+  return { handleClick, reset };
+}
 
 function initTabs() {
   const tabButtons = document.querySelectorAll('.tab-btn[data-tab]');
@@ -126,6 +227,8 @@ function initReportForm() {
   const evidenceFileName = document.getElementById('evidence-file-name');
   const previewBox = document.getElementById('evidence-preview-box');
   const previewImg = document.getElementById('evidence-preview-img');
+  const previewVideo = document.getElementById('evidence-preview-video');
+  const previewMeta = document.getElementById('evidence-preview-meta');
   const removeImgBtn = document.getElementById('btn-remove-image');
   const descriptionInput = document.getElementById('input-description');
   const reporterInput = document.getElementById('input-reporter-name');
@@ -138,9 +241,20 @@ function initReportForm() {
   const resultSyncNote = document.getElementById('result-sync-note');
   const resultPreview = document.getElementById('result-zalo-preview');
   const copyZaloBtn = document.getElementById('btn-copy-zalo');
+  const downloadVideoBtn = document.getElementById('btn-download-video');
+  const copyFeedbackMsg = document.getElementById('result-copy-img-msg');
   const newTicketBtn = document.getElementById('btn-new-ticket');
 
-  let copyResetTimer = null;
+  let currentResultTicket = null;
+  const resultCopyCtrl = createTwoStepCopyController(copyZaloBtn, {
+    defaultLabel: 'Copy mẫu gửi Zalo',
+    onFeedback: (msg, isError = false) => {
+      if (!copyFeedbackMsg) return;
+      copyFeedbackMsg.textContent = msg;
+      copyFeedbackMsg.style.color = isError ? 'var(--danger)' : 'var(--success)';
+      copyFeedbackMsg.hidden = !msg;
+    },
+  });
 
   if (!form || !deptInput) return;
 
@@ -173,20 +287,72 @@ function initReportForm() {
   errorUrlInput?.addEventListener('input', () => setFieldError('errorUrl', ''));
   evidenceLinkInput?.addEventListener('input', () => setFieldError('evidence', ''));
 
-  function resetImageUpload() {
+  function resetImageUpload(revokeVideoUrl = true) {
+    if (revokeVideoUrl && formState.videoObjectUrl) {
+      URL.revokeObjectURL(formState.videoObjectUrl);
+    }
+    formState.mediaKind = '';
     formState.evidenceImageName = '';
     formState.evidenceImageBase64 = '';
+    formState.evidenceVideoName = '';
+    formState.evidenceVideoSize = 0;
+    formState.videoObjectUrl = '';
+    formState.videoFile = null;
     if (evidenceFileInput) evidenceFileInput.value = '';
-    if (evidenceFileName) evidenceFileName.textContent = 'Chưa chọn ảnh (.png, .jpg, .webp)';
-    if (previewImg) previewImg.src = '';
+    if (evidenceFileName) {
+      evidenceFileName.textContent = 'Chọn ảnh hoặc video (.png, .jpg, .mp4, .mov — tối đa 150MB)';
+    }
+    if (previewImg) {
+      previewImg.src = '';
+      previewImg.hidden = true;
+    }
+    if (previewVideo) {
+      previewVideo.pause?.();
+      previewVideo.removeAttribute('src');
+      previewVideo.load?.();
+      previewVideo.hidden = true;
+    }
+    if (previewMeta) previewMeta.textContent = '';
     if (previewBox) previewBox.hidden = true;
   }
 
   async function handleEvidenceFile(file, sourceLabel = '') {
     if (!file) return;
     setFieldError('evidence', '');
-    if (evidenceFileName) evidenceFileName.textContent = 'Đang xử lý ảnh...';
+    if (evidenceFileName) evidenceFileName.textContent = 'Đang kiểm tra tệp...';
 
+    const check = validateEvidenceFile(file);
+    if (!check.ok) {
+      resetImageUpload();
+      setFieldError('evidence', check.message || 'Tệp không hợp lệ.');
+      return;
+    }
+
+    if (check.mediaKind === 'video') {
+      resetImageUpload();
+      const objectUrl = URL.createObjectURL(file);
+      const sizeText = formatFileSize(file.size);
+      formState.mediaKind = 'video';
+      formState.evidenceVideoName = file.name;
+      formState.evidenceVideoSize = file.size || 0;
+      formState.videoObjectUrl = objectUrl;
+      formState.videoFile = file;
+
+      if (evidenceFileName) {
+        evidenceFileName.textContent = `${file.name} (${sizeText})`;
+      }
+      if (previewVideo) {
+        previewVideo.src = objectUrl;
+        previewVideo.hidden = false;
+      }
+      if (previewMeta) {
+        previewMeta.textContent = `🎬 ${file.name} • ${sizeText}`;
+      }
+      if (previewBox) previewBox.hidden = false;
+      return;
+    }
+
+    if (evidenceFileName) evidenceFileName.textContent = 'Đang xử lý ảnh...';
     const result = await compressImageToBase64(file);
     if (!result.ok) {
       resetImageUpload();
@@ -194,16 +360,28 @@ function initReportForm() {
       return;
     }
 
-    const displayName =
-      file.name || `anh-chup-man-hinh-${Date.now()}.png`;
+    const displayName = file.name || `anh-chup-man-hinh-${Date.now()}.png`;
+    const sizeText = formatFileSize(file.size);
+    formState.mediaKind = 'image';
     formState.evidenceImageName = displayName;
     formState.evidenceImageBase64 = result.dataUrl || '';
+    formState.evidenceVideoName = '';
+    formState.evidenceVideoSize = 0;
+    formState.videoFile = null;
+
     if (evidenceFileName) {
       evidenceFileName.textContent = sourceLabel
         ? `${displayName} (${sourceLabel})`
-        : displayName;
+        : `${displayName} (${sizeText})`;
     }
-    if (previewImg) previewImg.src = formState.evidenceImageBase64;
+    if (previewVideo) previewVideo.hidden = true;
+    if (previewImg) {
+      previewImg.src = formState.evidenceImageBase64;
+      previewImg.hidden = false;
+    }
+    if (previewMeta) {
+      previewMeta.textContent = `🖼️ ${displayName} • ${sizeText}`;
+    }
     if (previewBox) previewBox.hidden = false;
   }
 
@@ -246,8 +424,11 @@ function initReportForm() {
       studentInfo: studentInput?.value || '',
       errorUrl: errorUrlInput?.value || '',
       evidenceLink: evidenceLinkInput?.value || '',
+      evidenceMediaKind: formState.mediaKind,
       evidenceImageName: formState.evidenceImageName,
       evidenceImageBase64: formState.evidenceImageBase64,
+      evidenceVideoName: formState.evidenceVideoName,
+      evidenceVideoSize: formState.evidenceVideoSize,
       description: descriptionInput?.value || '',
       reporterName: reporterInput?.value || '',
     };
@@ -279,21 +460,108 @@ function initReportForm() {
       return;
     }
 
+    if (formState.mediaKind === 'video' && formState.videoObjectUrl) {
+      sessionVideoMap.set(saveResult.ticket.id, {
+        objectUrl: formState.videoObjectUrl,
+        fileName: formState.evidenceVideoName,
+      });
+    }
+
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = 'Đang gửi & đồng bộ...';
     }
 
-    const syncRes = await createTicketRemote(saveResult.ticket);
+    const progressBox = document.getElementById('upload-progress-box');
+    const progressLabel = document.getElementById('upload-progress-label');
+    const progressFill = document.getElementById('upload-progress-fill');
+
+    const updateUploadProgress = (pct, labelText) => {
+      if (!progressBox) return;
+      progressBox.hidden = false;
+      if (progressLabel) {
+        progressLabel.textContent = labelText || `Đang tải video lên Google Drive: ${pct}%...`;
+      }
+      if (progressFill) {
+        progressFill.style.width = `${pct}%`;
+      }
+    };
+
+    let remotePayload = saveResult.ticket;
+    let videoUploadWarning = '';
+    if (formState.mediaKind === 'video' && formState.videoFile && getWebhookUrl()) {
+      const videoFile = formState.videoFile;
+      if (videoFile.size < LARGE_VIDEO_THRESHOLD_BYTES) {
+        const videoRead = await readFileAsDataUrl(videoFile);
+        if (videoRead.ok && videoRead.dataUrl) {
+          remotePayload = {
+            ...saveResult.ticket,
+            evidenceMediaBase64: videoRead.dataUrl,
+          };
+        }
+      } else {
+        // Video dung lượng lớn (15MB - 150MB): Resumable Chunked Upload 4MB/mảnh
+        updateUploadProgress(0, 'Đang khởi tạo phiên tải video lên Google Drive...');
+        const safeDriveName = buildEvidenceDownloadName(saveResult.ticket.id, videoFile.name);
+        const initRes = await initResumableUploadRemote({
+          fileName: safeDriveName,
+          mimeType: videoFile.type || 'video/mp4',
+          fileSize: videoFile.size,
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+        });
+
+        if (initRes.ok && initRes.uploadUrl) {
+          const chunkRes = await uploadFileInChunksToDrive({
+            file: videoFile,
+            uploadUrl: initRes.uploadUrl,
+            chunkSize: UPLOAD_CHUNK_BYTES,
+            onProgress: (pct) => updateUploadProgress(pct),
+          });
+
+          if (chunkRes.ok && chunkRes.fileId) {
+            updateUploadProgress(100, 'Đang cấp quyền chia sẻ & lưu vào Google Sheets...');
+            const permRes = await setPublicPermissionRemote(chunkRes.fileId);
+            if (permRes.ok) {
+              remotePayload = {
+                ...saveResult.ticket,
+                evidenceDriveUrl: permRes.fileUrl,
+                evidenceDownloadUrl: permRes.downloadUrl,
+              };
+            } else {
+              videoUploadWarning = permRes.message || 'Đã tải video nhưng chưa bật được quyền xem công khai.';
+            }
+          } else {
+            videoUploadWarning = chunkRes.message || 'Không thể tải video lên Google Drive.';
+          }
+        } else {
+          videoUploadWarning = initRes.message || 'Không thể khởi tạo phiên tải video.';
+        }
+      }
+    }
+
+    const syncRes = await createTicketRemote(remotePayload);
+    if (progressBox) progressBox.hidden = true;
 
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.textContent = 'Tạo phiếu báo lỗi';
     }
 
+    let finalTicket = saveResult.ticket;
     if (syncRes.ok) {
-      updateTicketLocal(saveResult.ticket.id, { synced: true });
+      const patch = { synced: true };
+      const remoteUrl = syncRes.fileUrl || syncRes.evidenceUrl || remotePayload.evidenceDriveUrl;
+      if (remoteUrl && !finalTicket.evidenceLink) {
+        patch.evidenceDriveUrl = remoteUrl;
+      }
+      const dlUrl = syncRes.downloadUrl || remotePayload.evidenceDownloadUrl;
+      if (dlUrl) {
+        patch.evidenceDownloadUrl = dlUrl;
+      }
+      updateTicketLocal(saveResult.ticket.id, patch);
+      finalTicket = { ...finalTicket, ...patch };
     }
+    currentResultTicket = finalTicket;
 
     if (resultSyncBadge) {
       resultSyncBadge.className = `sync-badge ${syncRes.ok ? 'sync-ok' : 'sync-pending'}`;
@@ -302,8 +570,9 @@ function initReportForm() {
         : 'Lưu cục bộ — chưa đồng bộ';
     }
     if (resultSyncNote) {
-      if (!syncRes.ok && syncRes.message) {
-        resultSyncNote.textContent = syncRes.message;
+      const noteMsg = videoUploadWarning || (!syncRes.ok ? syncRes.message : '');
+      if (noteMsg) {
+        resultSyncNote.textContent = noteMsg;
         resultSyncNote.hidden = false;
       } else {
         resultSyncNote.textContent = '';
@@ -313,11 +582,19 @@ function initReportForm() {
 
     updateHistoryBadge();
     renderHistoryList();
-    if (resultTicketId) resultTicketId.textContent = saveResult.ticket.id;
-    if (resultPreview) resultPreview.textContent = formatZaloMessage(saveResult.ticket);
-    if (copyZaloBtn) {
-      copyZaloBtn.textContent = 'Copy mẫu gửi Zalo';
-      copyZaloBtn.classList.remove('btn-copied');
+    if (resultTicketId) resultTicketId.textContent = finalTicket.id;
+    if (resultPreview) resultPreview.textContent = formatZaloMessage(finalTicket);
+    if (copyFeedbackMsg) {
+      copyFeedbackMsg.textContent = '';
+      copyFeedbackMsg.hidden = true;
+    }
+    resultCopyCtrl.reset();
+    if (downloadVideoBtn) {
+      const hasSessionVideo = sessionVideoMap.has(finalTicket.id);
+      const hasRemoteVideo =
+        finalTicket.evidenceMediaKind === 'video' &&
+        Boolean(finalTicket.evidenceDownloadUrl || finalTicket.evidenceDriveUrl);
+      downloadVideoBtn.hidden = !(hasSessionVideo || hasRemoteVideo);
     }
     form.hidden = true;
     if (resultCard) {
@@ -326,27 +603,20 @@ function initReportForm() {
     }
   });
 
+  downloadVideoBtn?.addEventListener('click', () => {
+    if (!currentResultTicket) return;
+    triggerVideoDownload(currentResultTicket);
+  });
+
   copyZaloBtn?.addEventListener('click', async () => {
-    const text = resultPreview?.textContent || '';
-    if (!text) return;
-
-    const copied = await copyTextToClipboard(text);
-    if (!copied) {
-      copyZaloBtn.textContent = 'Không thể copy tự động';
-      return;
-    }
-
-    copyZaloBtn.textContent = 'Đã copy!';
-    copyZaloBtn.classList.add('btn-copied');
-    if (copyResetTimer) clearTimeout(copyResetTimer);
-    copyResetTimer = setTimeout(() => {
-      copyZaloBtn.textContent = 'Copy mẫu gửi Zalo';
-      copyZaloBtn.classList.remove('btn-copied');
-    }, 2000);
+    const ticketPayload = currentResultTicket || {
+      id: resultTicketId?.textContent || '',
+    };
+    await resultCopyCtrl.handleClick(ticketPayload, resultPreview?.textContent || '');
   });
 
   newTicketBtn?.addEventListener('click', () => {
-    if (copyResetTimer) clearTimeout(copyResetTimer);
+    resultCopyCtrl.reset();
     form.reset();
     deptInput.value = '';
     deptChips.forEach((btn) => {
@@ -359,29 +629,208 @@ function initReportForm() {
       btn.classList.toggle('selected', isDefault);
       btn.setAttribute('aria-pressed', String(isDefault));
     });
-    resetImageUpload();
+    resetImageUpload(false);
     clearAllFieldErrors();
     if (resultCard) resultCard.hidden = true;
     form.hidden = false;
   });
 }
 
-function openImageModal(src, title) {
+let currentModalMedia = {
+  src: '',
+  downloadName: 'bang-chung.png',
+};
+
+function downloadFromUrl(url, downloadName) {
+  if (!url) return false;
+  if (/^(data:|blob:)/i.test(url)) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = downloadName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return true;
+  }
+
+  const directUrl = toDirectDriveDownloadUrl(url);
+  if (directUrl !== url || /drive\.google\.com\/uc\?/i.test(directUrl)) {
+    const a = document.createElement('a');
+    a.href = directUrl;
+    a.download = downloadName;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return true;
+  }
+
+  window.open(url, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
+function resolveTicketDownloadTarget(ticket) {
+  const sessionInfo = sessionVideoMap.get(ticket.id);
+  const kind = detectTicketMediaKind(ticket);
+  const rawName =
+    sessionInfo?.fileName ||
+    ticket.evidenceVideoName ||
+    ticket.evidenceImageName ||
+    (kind === 'video' ? 'video-loi.mp4' : 'bang-chung.png');
+  const downloadName = buildEvidenceDownloadName(ticket.id, rawName);
+
+  if (ticket.evidenceImageBase64) {
+    return { url: ticket.evidenceImageBase64, downloadName };
+  }
+  if (sessionInfo?.objectUrl) {
+    return { url: sessionInfo.objectUrl, downloadName };
+  }
+
+  const displayUrlMatch = String(ticket.evidenceDisplay || '').match(/https?:\/\/[^\s)]+/i);
+  const remoteUrl =
+    ticket.evidenceDownloadUrl ||
+    ticket.evidenceDriveUrl ||
+    (ticket.evidenceLink && /^https?:\/\//i.test(ticket.evidenceLink) ? ticket.evidenceLink : '') ||
+    (displayUrlMatch ? displayUrlMatch[0] : '');
+
+  return { url: remoteUrl, downloadName };
+}
+
+function triggerVideoDownload(ticket) {
+  const target = resolveTicketDownloadTarget(ticket);
+  return downloadFromUrl(target.url, target.downloadName);
+}
+
+function detectTicketMediaKind(ticket) {
+  if (ticket.evidenceMediaKind === 'video' || ticket.evidenceVideoName) return 'video';
+  if (ticket.evidenceMediaKind === 'image' || ticket.evidenceImageBase64 || ticket.evidenceImageName) {
+    return 'image';
+  }
+  const combined = `${ticket.evidenceDisplay || ''} ${ticket.evidenceLink || ''}`.toLowerCase();
+  if (/\.(mp4|webm|mov)(\b|\?|$)/i.test(combined) || combined.includes('[video')) return 'video';
+  if (/\.(png|jpe?g|webp)(\b|\?|$)/i.test(combined) || combined.includes('[ảnh')) return 'image';
+  return '';
+}
+
+function createMediaBadge(ticket) {
+  const kind = detectTicketMediaKind(ticket);
+  if (!kind) return null;
+  const span = document.createElement('span');
+  span.className = 'media-badge';
+  span.textContent = kind === 'video' ? '🎬 Video' : '🖼️ Ảnh';
+  return span;
+}
+
+function appendEvidenceActionButtons(container, ticket) {
+  const sessionVideo = sessionVideoMap.get(ticket.id);
+  const target = resolveTicketDownloadTarget(ticket);
+  const kind = detectTicketMediaKind(ticket);
+
+  if (!ticket.evidenceImageBase64 && !sessionVideo && !target.url) {
+    return;
+  }
+
+  const viewBtn = document.createElement('button');
+  viewBtn.type = 'button';
+  viewBtn.className = 'btn-secondary btn-sm';
+  if (ticket.evidenceImageBase64) {
+    viewBtn.textContent = 'Xem ảnh';
+  } else if (sessionVideo || kind === 'video') {
+    viewBtn.textContent = 'Xem video';
+  } else {
+    viewBtn.textContent = 'Xem tệp';
+  }
+
+  viewBtn.addEventListener('click', () => {
+    if (ticket.evidenceImageBase64) {
+      openImageModal(
+        ticket.evidenceImageBase64,
+        `${ticket.id} — ${ticket.evidenceImageName || 'Ảnh lỗi'}`,
+        { isVideo: false, downloadName: target.downloadName }
+      );
+      return;
+    }
+    if (sessionVideo?.objectUrl) {
+      openImageModal(
+        sessionVideo.objectUrl,
+        `${ticket.id} — ${sessionVideo.fileName || 'Video lỗi'}`,
+        { isVideo: true, downloadName: target.downloadName }
+      );
+      return;
+    }
+    if (target.url) {
+      window.open(target.url, '_blank', 'noopener,noreferrer');
+    }
+  });
+  container.appendChild(viewBtn);
+
+  const downloadBtn = document.createElement('button');
+  downloadBtn.type = 'button';
+  downloadBtn.className = 'btn-teal-download btn-sm';
+  downloadBtn.textContent = '⬇ Tải về';
+  downloadBtn.addEventListener('click', () => {
+    downloadFromUrl(target.url, target.downloadName);
+  });
+  container.appendChild(downloadBtn);
+}
+
+function openImageModal(src, title, options = {}) {
   const modal = document.getElementById('image-modal');
   const modalImg = document.getElementById('image-modal-img');
+  const modalVideo = document.getElementById('image-modal-video');
   const modalTitle = document.getElementById('image-modal-title');
-  if (!modal || !modalImg) return;
-  modalImg.src = src;
-  if (modalTitle) modalTitle.textContent = title || 'Ảnh bằng chứng';
+  if (!modal) return;
+
+  const isVideo = Boolean(options.isVideo);
+  currentModalMedia = {
+    src,
+    downloadName: options.downloadName || (isVideo ? 'video-loi.mp4' : 'bang-chung.png'),
+  };
+
+  if (modalImg) {
+    if (!isVideo) {
+      modalImg.src = src;
+      modalImg.hidden = false;
+    } else {
+      modalImg.src = '';
+      modalImg.hidden = true;
+    }
+  }
+
+  if (modalVideo) {
+    if (isVideo) {
+      modalVideo.src = src;
+      modalVideo.hidden = false;
+    } else {
+      modalVideo.pause?.();
+      modalVideo.removeAttribute('src');
+      modalVideo.load?.();
+      modalVideo.hidden = true;
+    }
+  }
+
+  if (modalTitle) modalTitle.textContent = title || 'Bằng chứng';
   modal.hidden = false;
 }
 
 function closeImageModal() {
   const modal = document.getElementById('image-modal');
   const modalImg = document.getElementById('image-modal-img');
+  const modalVideo = document.getElementById('image-modal-video');
   if (!modal) return;
   modal.hidden = true;
-  if (modalImg) modalImg.src = '';
+  currentModalMedia = { src: '', downloadName: 'bang-chung.png' };
+  if (modalImg) {
+    modalImg.src = '';
+    modalImg.hidden = true;
+  }
+  if (modalVideo) {
+    modalVideo.pause?.();
+    modalVideo.removeAttribute('src');
+    modalVideo.load?.();
+    modalVideo.hidden = true;
+  }
 }
 
 function showHistoryStatus(message) {
@@ -482,6 +931,8 @@ function renderHistoryList() {
 
     idGroup.appendChild(codeSpan);
     idGroup.appendChild(deptSpan);
+    const mediaBadge = createMediaBadge(ticket);
+    if (mediaBadge) idGroup.appendChild(mediaBadge);
 
     const timeSpan = document.createElement('span');
     timeSpan.className = 'ticket-time';
@@ -503,6 +954,9 @@ function renderHistoryList() {
     if (ticket.evidenceImageName) {
       meta.appendChild(createMetaLine('Ảnh đính kèm', ticket.evidenceImageName));
     }
+    if (ticket.evidenceVideoName) {
+      meta.appendChild(createMetaLine('Video đính kèm', ticket.evidenceVideoName));
+    }
     if (ticket.description) {
       meta.appendChild(createMetaLine('Mô tả', ticket.description));
     }
@@ -514,27 +968,18 @@ function renderHistoryList() {
     const actions = document.createElement('div');
     actions.className = 'ticket-item-actions';
 
-    if (ticket.evidenceImageBase64) {
-      const previewBtn = document.createElement('button');
-      previewBtn.type = 'button';
-      previewBtn.className = 'btn-secondary btn-sm';
-      previewBtn.textContent = 'Xem ảnh';
-      previewBtn.addEventListener('click', () => {
-        openImageModal(ticket.evidenceImageBase64, `${ticket.id} — ${ticket.evidenceImageName || 'Ảnh lỗi'}`);
-      });
-      actions.appendChild(previewBtn);
-    }
+    appendEvidenceActionButtons(actions, ticket);
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'btn-secondary btn-sm';
     copyBtn.textContent = 'Copy lại mẫu Zalo';
+    const histCopyCtrl = createTwoStepCopyController(copyBtn, {
+      defaultLabel: 'Copy lại mẫu Zalo',
+      onFeedback: (msg) => showHistoryStatus(msg),
+    });
     copyBtn.addEventListener('click', async () => {
-      const ok = await copyTextToClipboard(formatZaloMessage(ticket));
-      copyBtn.textContent = ok ? 'Đã copy!' : 'Lỗi copy';
-      setTimeout(() => {
-        copyBtn.textContent = 'Copy lại mẫu Zalo';
-      }, 2000);
+      await histCopyCtrl.handleClick(ticket);
     });
     actions.appendChild(copyBtn);
 
@@ -563,6 +1008,7 @@ function initHistoryTab() {
   const exportBtn = document.getElementById('btn-export-excel');
   const clearBtn = document.getElementById('btn-clear-history');
   const modalClose = document.getElementById('image-modal-close');
+  const modalDownload = document.getElementById('image-modal-download');
   const modalBackdrop = document.getElementById('image-modal-backdrop');
 
   searchInput?.addEventListener('input', () => renderHistoryList());
@@ -591,6 +1037,10 @@ function initHistoryTab() {
     showHistoryStatus('Đã xóa toàn bộ lịch sử cục bộ.');
   });
 
+  modalDownload?.addEventListener('click', () => {
+    if (!currentModalMedia.src) return;
+    downloadFromUrl(currentModalMedia.src, currentModalMedia.downloadName);
+  });
   modalClose?.addEventListener('click', closeImageModal);
   modalBackdrop?.addEventListener('click', closeImageModal);
 }
@@ -916,6 +1366,8 @@ function renderAdminTicketsList() {
     idGroup.appendChild(deptSpan);
     idGroup.appendChild(sevSpan);
     idGroup.appendChild(statusSpan);
+    const adminMediaBadge = createMediaBadge(ticket);
+    if (adminMediaBadge) idGroup.appendChild(adminMediaBadge);
 
     const timeSpan = document.createElement('span');
     timeSpan.className = 'ticket-time';
@@ -934,7 +1386,12 @@ function renderAdminTicketsList() {
     if (ticket.errorUrl) {
       meta.appendChild(createMetaLine('Link lỗi', ticket.errorUrl, true));
     }
-    const evidenceText = ticket.evidenceDisplay || ticket.evidenceLink || ticket.evidenceImageName;
+    const evidenceText =
+      ticket.evidenceDisplay ||
+      ticket.evidenceDriveUrl ||
+      ticket.evidenceLink ||
+      ticket.evidenceVideoName ||
+      ticket.evidenceImageName;
     if (evidenceText) {
       meta.appendChild(createMetaLine('Bằng chứng', evidenceText, /^https?:\/\//i.test(evidenceText)));
     }
@@ -942,6 +1399,14 @@ function renderAdminTicketsList() {
       meta.appendChild(createMetaLine('Mô tả', ticket.description));
     }
     item.appendChild(meta);
+
+    const adminMediaRow = document.createElement('div');
+    adminMediaRow.className = 'ticket-item-actions';
+    adminMediaRow.style.marginBottom = '8px';
+    appendEvidenceActionButtons(adminMediaRow, ticket);
+    if (adminMediaRow.children.length > 0) {
+      item.appendChild(adminMediaRow);
+    }
 
     // Form cập nhật IT
     const editGrid = document.createElement('div');

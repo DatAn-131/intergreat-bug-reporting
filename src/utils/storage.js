@@ -8,11 +8,21 @@ export const STORAGE_KEY = 'err_tickets_v1';
 export function normalizeTicket(data) {
   const hasLink = Boolean(data.evidenceLink && data.evidenceLink.trim());
   const hasImage = Boolean(data.evidenceImageBase64 || data.evidenceImageName);
+  const hasVideo = Boolean(data.evidenceVideoName || data.evidenceMediaKind === 'video');
+
   let evidenceType = 'link';
-  if (hasLink && hasImage) {
+  if (hasLink && (hasImage || hasVideo)) {
     evidenceType = 'both';
+  } else if (hasVideo) {
+    evidenceType = 'video';
   } else if (hasImage) {
     evidenceType = 'image';
+  }
+
+  let evidenceMediaKind = String(data.evidenceMediaKind ?? '').trim();
+  if (!evidenceMediaKind) {
+    if (hasVideo) evidenceMediaKind = 'video';
+    else if (hasImage) evidenceMediaKind = 'image';
   }
 
   const rawStatus = String(data.status ?? '').trim();
@@ -25,9 +35,14 @@ export function normalizeTicket(data) {
     severity: String(data.severity ?? 'Trung bình').trim() || 'Trung bình',
     errorUrl: String(data.errorUrl ?? '').trim(),
     evidenceType,
+    evidenceMediaKind,
     evidenceLink: String(data.evidenceLink ?? '').trim(),
     evidenceImageName: String(data.evidenceImageName ?? '').trim(),
     evidenceImageBase64: String(data.evidenceImageBase64 ?? ''),
+    evidenceVideoName: String(data.evidenceVideoName ?? '').trim(),
+    evidenceVideoSize: Number(data.evidenceVideoSize || 0),
+    evidenceDriveUrl: String(data.evidenceDriveUrl ?? '').trim(),
+    evidenceDownloadUrl: String(data.evidenceDownloadUrl ?? '').trim(),
     evidenceDisplay: String(data.evidenceDisplay ?? '').trim(),
     description: String(data.description ?? '').trim(),
     reporterName: String(data.reporterName ?? '').trim(),

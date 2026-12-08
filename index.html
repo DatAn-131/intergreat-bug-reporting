@@ -105,8 +105,12 @@
           <pre id="result-zalo-preview" class="zalo-preview"></pre>
           <div class="result-actions">
             <button type="button" id="btn-copy-zalo" class="btn-zalo-copy">Copy mẫu gửi Zalo</button>
+            <button type="button" id="btn-download-video" class="btn-secondary" hidden>
+              Tải/Xuất tệp video (.mov/.mp4)
+            </button>
             <button type="button" id="btn-new-ticket" class="btn-secondary">Tạo phiếu mới</button>
           </div>
+          <p id="result-copy-img-msg" class="field-hint" style="margin-top: 8px; font-weight: 600;" hidden></p>
         </div>
 
         <form id="bug-report-form" class="card form-card" novalidate>
@@ -201,23 +205,27 @@
 
             <div class="evidence-upload-row">
               <label for="input-evidence-file" class="btn-secondary btn-file-label">
-                Chọn ảnh từ thiết bị
+                Chọn ảnh / video từ thiết bị
               </label>
               <input
                 type="file"
                 id="input-evidence-file"
-                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm"
                 hidden
               />
-              <span id="evidence-file-name" class="file-name-text">Chưa chọn ảnh (.png, .jpg, .webp)</span>
+              <span id="evidence-file-name" class="file-name-text">Chọn ảnh hoặc video (.png, .jpg, .mp4, .mov — tối đa 150MB)</span>
             </div>
             <p class="field-hint">
-              Mẹo: Có thể dán ảnh chụp màn hình trực tiếp bằng tổ hợp phím <strong>Ctrl + V</strong> bất kỳ đâu trên trang này.
+              Hỗ trợ ảnh (<code>.png</code>, <code>.jpg</code>, <code>.webp</code>) &amp; video (<code>.mov</code>, <code>.mp4</code>, <code>.webm</code>) tối đa <strong>150MB</strong>. Có thể dán ảnh trực tiếp bằng <strong>Ctrl + V</strong>.
             </p>
 
             <div id="evidence-preview-box" class="evidence-preview-box" hidden>
-              <img id="evidence-preview-img" src="" alt="Xem trước ảnh bằng chứng" />
-              <button type="button" id="btn-remove-image" class="btn-remove-img">Xóa ảnh</button>
+              <img id="evidence-preview-img" src="" alt="Xem trước ảnh bằng chứng" hidden />
+              <video id="evidence-preview-video" controls playsinline hidden></video>
+              <div class="evidence-preview-info">
+                <span id="evidence-preview-meta" class="file-name-text"></span>
+                <button type="button" id="btn-remove-image" class="btn-remove-img">Xóa tệp</button>
+              </div>
             </div>
 
             <p id="error-evidence" class="field-error" role="alert" hidden></p>
@@ -263,6 +271,15 @@
           </div>
 
           <p id="form-global-error" class="global-error" role="alert" hidden></p>
+
+          <div id="upload-progress-box" class="upload-progress-box" hidden>
+            <div class="upload-progress-head">
+              <span id="upload-progress-label">Đang tải video lên Google Drive: 0%...</span>
+            </div>
+            <div class="upload-progress-track">
+              <div id="upload-progress-fill" class="upload-progress-fill" style="width: 0%;"></div>
+            </div>
+          </div>
 
           <button type="submit" id="btn-submit-ticket" class="btn-primary btn-submit">
             Tạo phiếu báo lỗi
@@ -540,15 +557,21 @@
     </div>
   </div>
 
-  <!-- Modal xem trước ảnh bằng chứng -->
-  <div id="image-modal" class="image-modal" role="dialog" aria-modal="true" aria-label="Xem ảnh bằng chứng" hidden>
+  <!-- Modal xem trước ảnh / video bằng chứng -->
+  <div id="image-modal" class="image-modal" role="dialog" aria-modal="true" aria-label="Xem bằng chứng" hidden>
     <div class="image-modal-backdrop" id="image-modal-backdrop"></div>
     <div class="image-modal-content">
       <div class="image-modal-header">
-        <span id="image-modal-title" class="image-modal-title">Ảnh bằng chứng</span>
-        <button type="button" id="image-modal-close" class="btn-secondary btn-sm">Đóng</button>
+        <span id="image-modal-title" class="image-modal-title">Bằng chứng</span>
+        <div class="image-modal-actions">
+          <button type="button" id="image-modal-download" class="btn-teal-download btn-sm">
+            ⬇ Tải về máy
+          </button>
+          <button type="button" id="image-modal-close" class="btn-secondary btn-sm">Đóng</button>
+        </div>
       </div>
-      <img id="image-modal-img" src="" alt="Ảnh bằng chứng phóng to" />
+      <img id="image-modal-img" src="" alt="Ảnh bằng chứng phóng to" hidden />
+      <video id="image-modal-video" controls playsinline hidden></video>
     </div>
   </div>
 </body>

@@ -12,6 +12,7 @@
  */
 
 var SHEET_NAME = 'DanhSachLoi';
+var DRIVE_FOLDER_NAME = 'InterGreat_Helpdesk_Evidence';
 var HEADERS = [
   'Mã phiếu',
   'Thời gian',
@@ -45,6 +46,48 @@ function jsonResponse_(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
     ContentService.MimeType.JSON
   );
+}
+
+function getOrCreateDriveFolder_() {
+  var folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);
+  if (folders.hasNext()) {
+    return folders.next();
+  }
+  return DriveApp.createFolder(DRIVE_FOLDER_NAME);
+}
+
+function saveBase64MediaToDrive_(base64DataUrl, fileName, ticketId) {
+  if (!base64DataUrl || typeof base64DataUrl !== 'string') return null;
+  var match = base64DataUrl.match(/^data:((?:image|video)\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+
+  var mimeType = match[1].toLowerCase();
+  var base64Body = match[2];
+
+  var extMap = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/webp': '.webp',
+    'video/mp4': '.mp4',
+    'video/webm': '.webm',
+    'video/quicktime': '.mov',
+  };
+  var defaultExt = extMap[mimeType] || '.bin';
+  var cleanOriginalName = String(fileName || '').trim();
+  var hasExt = /\.[a-zA-Z0-9]{2,5}$/.test(cleanOriginalName);
+  var baseName = cleanOriginalName ? (hasExt ? cleanOriginalName : cleanOriginalName + defaultExt) : 'evidence' + defaultExt;
+  var safeName = (ticketId ? ticketId.replace('#', '') + '_' : '') + baseName;
+
+  var bytes = Utilities.base64Decode(base64Body);
+  var blob = Utilities.newBlob(bytes, mimeType, safeName);
+  var folder = getOrCreateDriveFolder_();
+  var file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  var fileId = file.getId();
+  return {
+    fileUrl: file.getUrl(),
+    downloadUrl: 'https://drive.google.com/uc?export=download&id=' + fileId,
+  };
 }
 
 function rowToTicket_(row) {
@@ -117,15 +160,95 @@ function doPost(e) {
     var action = data.action || 'create';
     var sheet = getOrInitSheet_();
 
+    if (action === 'initResumableUpload') {
+      var folderId = getOrCreateDriveFolder_().getId();
+      var reqName = String(data.fileName || 'video-loi.mp4').trim();
+      var reqMime = String(data.mimeType || 'video/mp4').trim();
+      var reqOrigin = String(data.origin || '').trim();
+
+      var initHeaders = {
+        Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+        'X-Upload-Content-Type': reqMime,
+      };
+      if (reqOrigin) {
+        initHeaders.Origin = reqOrigin;
+      }
+
+      var initRes = UrlFetchApp.fetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
+        {
+          method: 'post',
+          contentType: 'application/json; charset=UTF-8',
+          headers: initHeaders,
+          payload: JSON.stringify({
+            name: reqName,
+            parents: [folderId],
+          }),
+          muteHttpExceptions: true,
+        }
+      );
+
+      var statusCode = initRes.getResponseCode();
+      var resHeaders = initRes.getHeaders();
+      var uploadUrl = resHeaders.Location || resHeaders.location || '';
+
+      if (statusCode < 200 || statusCode >= 300 || !uploadUrl) {
+        return jsonResponse_({
+          ok: false,
+          message: 'Không thể khởi tạo phiên upload Drive (HTTP ' + statusCode + ').',
+        });
+      }
+
+      return jsonResponse_({ ok: true, uploadUrl: uploadUrl });
+    }
+
+    if (action === 'setPublicPermission') {
+      var uploadedFileId = String(data.fileId || '').trim();
+      if (!uploadedFileId) {
+        return jsonResponse_({ ok: false, message: 'Thiếu fileId để cấp quyền.' });
+      }
+      var uploadedFile = DriveApp.getFileById(uploadedFileId);
+      uploadedFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      return jsonResponse_({
+        ok: true,
+        fileId: uploadedFileId,
+        fileUrl: uploadedFile.getUrl(),
+        downloadUrl: 'https://drive.google.com/uc?export=download&id=' + uploadedFileId,
+      });
+    }
+
     if (action === 'create') {
       var ticket = data.ticket || data;
-      var evidenceDisplay = ticket.evidenceLink
-        ? ticket.evidenceImageName
-          ? ticket.evidenceLink + ' | Ảnh: ' + ticket.evidenceImageName
-          : ticket.evidenceLink
-        : ticket.evidenceImageName
-          ? '[Ảnh cục bộ] ' + ticket.evidenceImageName
-          : '';
+      var mediaBase64 = ticket.evidenceMediaBase64 || ticket.evidenceImageBase64 || '';
+      var mediaFileName = ticket.evidenceVideoName || ticket.evidenceImageName || '';
+      var existingDriveUrl = String(ticket.evidenceDriveUrl || '').trim();
+      var existingDownloadUrl = String(ticket.evidenceDownloadUrl || '').trim();
+      var driveInfo = null;
+
+      if (!existingDriveUrl && mediaBase64) {
+        try {
+          driveInfo = saveBase64MediaToDrive_(mediaBase64, mediaFileName, ticket.id);
+        } catch (driveErr) {
+          driveInfo = null;
+        }
+      }
+
+      var driveUrl = existingDriveUrl || (driveInfo && driveInfo.fileUrl) || '';
+      var downloadUrl = existingDownloadUrl || (driveInfo && driveInfo.downloadUrl) || '';
+      var isVideo = ticket.evidenceMediaKind === 'video' || Boolean(ticket.evidenceVideoName);
+
+      var evidenceDisplay = '';
+      if (ticket.evidenceLink && driveUrl) {
+        evidenceDisplay = ticket.evidenceLink + ' | Drive: ' + driveUrl;
+      } else if (driveUrl) {
+        evidenceDisplay = mediaFileName ? driveUrl + ' (' + mediaFileName + ')' : driveUrl;
+      } else if (ticket.evidenceLink) {
+        evidenceDisplay = mediaFileName
+          ? ticket.evidenceLink + ' | Tệp: ' + mediaFileName
+          : ticket.evidenceLink;
+      } else if (mediaFileName) {
+        evidenceDisplay = (isVideo ? '[Video cục bộ] ' : '[Ảnh cục bộ] ') + mediaFileName;
+      }
 
       var row = [
         String(ticket.id || ''),
@@ -142,7 +265,14 @@ function doPost(e) {
         String(ticket.resolutionNote || ''),
       ];
       sheet.appendRow(row);
-      return jsonResponse_({ ok: true, action: 'create', id: row[0] });
+      return jsonResponse_({
+        ok: true,
+        action: 'create',
+        id: row[0],
+        fileUrl: driveUrl || ticket.evidenceLink || '',
+        downloadUrl: downloadUrl,
+        evidenceUrl: driveUrl || ticket.evidenceLink || '',
+      });
     }
 
     if (action === 'update') {

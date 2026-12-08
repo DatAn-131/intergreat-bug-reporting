@@ -6,6 +6,9 @@ import {
   fetchTicketsRemote,
   createTicketRemote,
   updateTicketRemote,
+  initResumableUploadRemote,
+  setPublicPermissionRemote,
+  uploadFileInChunksToDrive,
 } from './syncService.js';
 
 function createMemoryStorage() {
@@ -54,7 +57,11 @@ test('createTicketRemote gửi POST với action create và text/plain header', 
     capturedOpts = opts;
     return {
       ok: true,
-      json: async () => ({ ok: true, id: '#ERR-20261208-ABCD' }),
+      json: async () => ({
+        ok: true,
+        id: '#ERR-20261208-ABCD',
+        evidenceUrl: 'https://drive.google.com/file/d/xyz/view',
+      }),
     };
   };
 
@@ -65,6 +72,7 @@ test('createTicketRemote gửi POST với action create và text/plain header', 
 
   assert.equal(res.ok, true);
   assert.equal(res.id, '#ERR-20261208-ABCD');
+  assert.equal(res.evidenceUrl, 'https://drive.google.com/file/d/xyz/view');
   assert.equal(capturedUrl, 'https://script.google.com/macros/s/test/exec');
   assert.equal(capturedOpts.method, 'POST');
   assert.equal(capturedOpts.headers['Content-Type'], 'text/plain;charset=utf-8');
@@ -127,4 +135,65 @@ test('updateTicketRemote gửi action update và kiểm tra thiếu ID', async (
   assert.equal(bodySent.action, 'update');
   assert.equal(bodySent.assignee, 'Minh IT');
   assert.equal(bodySent.status, 'Đang kiểm tra');
+});
+
+test('initResumableUploadRemote, uploadFileInChunksToDrive và setPublicPermissionRemote hoạt động theo luồng 308 -> 200', async () => {
+  const webhookUrl = 'https://script.google.com/macros/s/test/exec';
+
+  const initRes = await initResumableUploadRemote(
+    { fileName: 'ERR-1_bug.mov', mimeType: 'video/quicktime', fileSize: 10 },
+    {
+      webhookUrl,
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({ ok: true, uploadUrl: 'https://upload.drive.test/session1' }),
+      }),
+    }
+  );
+  assert.equal(initRes.ok, true);
+  assert.equal(initRes.uploadUrl, 'https://upload.drive.test/session1');
+
+  const fakeBlob = new Blob([new Uint8Array(10)]);
+  const progressEvents = [];
+  const rangesSent = [];
+  let callIndex = 0;
+
+  const chunkRes = await uploadFileInChunksToDrive({
+    file: fakeBlob,
+    uploadUrl: initRes.uploadUrl,
+    chunkSize: 4,
+    onProgress: (pct) => progressEvents.push(pct),
+    fetchImpl: async (_url, opts) => {
+      rangesSent.push(opts.headers['Content-Range']);
+      callIndex++;
+      if (callIndex < 3) {
+        return { status: 308, ok: false };
+      }
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ id: 'DRIVE_FILE_999' }),
+      };
+    },
+  });
+
+  assert.equal(chunkRes.ok, true);
+  assert.equal(chunkRes.fileId, 'DRIVE_FILE_999');
+  assert.deepEqual(rangesSent, ['bytes 0-3/10', 'bytes 4-7/10', 'bytes 8-9/10']);
+  assert.deepEqual(progressEvents, [40, 80, 100]);
+
+  const permRes = await setPublicPermissionRemote('DRIVE_FILE_999', {
+    webhookUrl,
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        fileId: 'DRIVE_FILE_999',
+        fileUrl: 'https://drive.google.com/file/d/DRIVE_FILE_999/view',
+        downloadUrl: 'https://drive.google.com/uc?export=download&id=DRIVE_FILE_999',
+      }),
+    }),
+  });
+  assert.equal(permRes.ok, true);
+  assert.equal(permRes.fileUrl, 'https://drive.google.com/file/d/DRIVE_FILE_999/view');
 });
