@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { DEFAULT_WEBHOOK_URL } from '../config.js';
 import {
   getWebhookUrl,
   setWebhookUrl,
@@ -22,7 +23,7 @@ function createMemoryStorage() {
 
 test('setWebhookUrl và getWebhookUrl lưu/đọc URL hợp lệ và từ chối URL sai định dạng', () => {
   const storage = createMemoryStorage();
-  assert.equal(getWebhookUrl(storage), '');
+  assert.equal(getWebhookUrl(storage), DEFAULT_WEBHOOK_URL);
 
   const badRes = setWebhookUrl('not-a-url', storage);
   assert.equal(badRes.ok, false);
@@ -35,15 +36,18 @@ test('setWebhookUrl và getWebhookUrl lưu/đọc URL hợp lệ và từ chối
 test('trả về WEBHOOK_NOT_CONFIGURED khi chưa có URL Webhook', async () => {
   const storage = createMemoryStorage();
 
-  const fRes = await fetchTicketsRemote('', { storage });
+  const fRes = await fetchTicketsRemote('', { storage, webhookUrl: '' });
   assert.equal(fRes.ok, false);
   assert.equal(fRes.errorCode, 'WEBHOOK_NOT_CONFIGURED');
 
-  const cRes = await createTicketRemote({ id: '#ERR-1' }, { storage });
+  const cRes = await createTicketRemote({ id: '#ERR-1' }, { storage, webhookUrl: '' });
   assert.equal(cRes.ok, false);
   assert.equal(cRes.errorCode, 'WEBHOOK_NOT_CONFIGURED');
 
-  const uRes = await updateTicketRemote({ id: '#ERR-1', status: 'Đã khắc phục' }, { storage });
+  const uRes = await updateTicketRemote(
+    { id: '#ERR-1', status: 'Đã xử lý' },
+    { storage, webhookUrl: '' }
+  );
   assert.equal(uRes.ok, false);
   assert.equal(uRes.errorCode, 'WEBHOOK_NOT_CONFIGURED');
 });

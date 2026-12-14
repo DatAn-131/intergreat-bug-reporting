@@ -6,7 +6,8 @@ export const STORAGE_KEY = 'err_tickets_v1';
  * @returns {Ticket}
  */
 export function normalizeTicket(data) {
-  const hasLink = Boolean(data.evidenceLink && data.evidenceLink.trim());
+  const rawEvidenceLink = String(data.evidenceLink ?? data.evidenceUrl ?? '').trim();
+  const hasLink = Boolean(rawEvidenceLink);
   const hasImage = Boolean(data.evidenceImageBase64 || data.evidenceImageName);
   const hasVideo = Boolean(data.evidenceVideoName || data.evidenceMediaKind === 'video');
 
@@ -26,31 +27,35 @@ export function normalizeTicket(data) {
   }
 
   const rawStatus = String(data.status ?? '').trim();
-  const status = !rawStatus || rawStatus === 'Mới tiếp nhận' ? 'Chờ xử lý' : rawStatus;
+  const status = rawStatus || 'Mới tiếp nhận';
+
+  const rawEvidenceDisplay = String(
+    data.evidenceDisplay ?? data.evidenceDriveUrl ?? data.evidenceUrl ?? rawEvidenceLink ?? ''
+  ).trim();
 
   return {
-    id: String(data.id ?? '').trim(),
+    id: String(data.id ?? data.ticketId ?? '').trim(),
     department: String(data.department ?? '').trim(),
     studentInfo: String(data.studentInfo ?? '').trim(),
-    severity: String(data.severity ?? 'Trung bình').trim() || 'Trung bình',
-    errorUrl: String(data.errorUrl ?? '').trim(),
+    severity: String(data.severity ?? data.priority ?? 'Trung bình').trim() || 'Trung bình',
+    errorUrl: String(data.errorUrl ?? data.errorLink ?? '').trim(),
     evidenceType,
     evidenceMediaKind,
-    evidenceLink: String(data.evidenceLink ?? '').trim(),
+    evidenceLink: rawEvidenceLink,
     evidenceImageName: String(data.evidenceImageName ?? '').trim(),
     evidenceImageBase64: String(data.evidenceImageBase64 ?? ''),
     evidenceVideoName: String(data.evidenceVideoName ?? '').trim(),
     evidenceVideoSize: Number(data.evidenceVideoSize || 0),
-    evidenceDriveUrl: String(data.evidenceDriveUrl ?? '').trim(),
+    evidenceDriveUrl: String(data.evidenceDriveUrl ?? (rawEvidenceLink.includes('drive.google.com') ? rawEvidenceLink : '')).trim(),
     evidenceDownloadUrl: String(data.evidenceDownloadUrl ?? '').trim(),
-    evidenceDisplay: String(data.evidenceDisplay ?? '').trim(),
+    evidenceDisplay: rawEvidenceDisplay,
     description: String(data.description ?? '').trim(),
-    reporterName: String(data.reporterName ?? '').trim(),
+    reporterName: String(data.reporterName ?? data.senderInfo ?? '').trim(),
     status,
     assignee: String(data.assignee ?? '').trim(),
-    resolutionNote: String(data.resolutionNote ?? '').trim(),
+    resolutionNote: String(data.resolutionNote ?? data.techNote ?? '').trim(),
     synced: Boolean(data.synced),
-    createdAt: data.createdAt || new Date().toISOString(),
+    createdAt: data.createdAt || data.timestamp || new Date().toISOString(),
   };
 }
 

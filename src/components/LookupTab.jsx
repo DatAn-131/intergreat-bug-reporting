@@ -105,8 +105,10 @@ export default function LookupTab({ prefillQuery = '', onNavigateToReport }) {
           />
         ) : (
           results.map((ticket) => {
-            const sev = ticket.severity || 'Trung bình';
-            const status = ticket.status || 'Chờ xử lý';
+            const sev = ticket.severity || ticket.priority || 'Trung bình';
+            const status = ticket.status || 'Mới tiếp nhận';
+            const reporter = ticket.reporterName || ticket.senderInfo;
+            const note = ticket.resolutionNote || ticket.techNote;
             return (
               <article
                 key={ticket.id}
@@ -145,13 +147,19 @@ export default function LookupTab({ prefillQuery = '', onNavigateToReport }) {
                     <strong>Học viên: </strong>
                     {ticket.studentInfo}
                   </div>
+                  {reporter && (
+                    <div>
+                      <strong>Người báo lỗi: </strong>
+                      {reporter}
+                    </div>
+                  )}
                   <div>
                     <strong>Người phụ trách IT: </strong>
                     {ticket.assignee || 'Chưa phân công'}
                   </div>
                   <div>
                     <strong>Ghi chú xử lý: </strong>
-                    {ticket.resolutionNote || 'Chưa có ghi chú từ IT'}
+                    {note || 'Chưa có ghi chú từ IT'}
                   </div>
                   {ticket.description && (
                     <div>

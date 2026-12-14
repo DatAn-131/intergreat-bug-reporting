@@ -106,9 +106,52 @@ export async function fetchTicketsRemote(query = '', options = {}) {
       };
     }
 
+    const rawTickets = Array.isArray(data.tickets)
+      ? data.tickets
+      : Array.isArray(data.data)
+        ? data.data
+        : Array.isArray(data)
+          ? data
+          : [];
+
+    const normalized = rawTickets.map((raw) => ({
+      ...raw,
+      id: String(raw.ticketId ?? raw.id ?? '').trim(),
+      ticketId: String(raw.ticketId ?? raw.id ?? '').trim(),
+      department: String(raw.department ?? '').trim(),
+      studentInfo: String(raw.studentInfo ?? '').trim(),
+      reporterName: String(raw.senderInfo ?? raw.reporterName ?? '').trim(),
+      senderInfo: String(raw.senderInfo ?? raw.reporterName ?? '').trim(),
+      errorUrl: String(raw.errorLink ?? raw.errorUrl ?? '').trim(),
+      errorLink: String(raw.errorLink ?? raw.errorUrl ?? '').trim(),
+      severity: String(raw.priority ?? raw.severity ?? 'Trung bình').trim() || 'Trung bình',
+      priority: String(raw.priority ?? raw.severity ?? 'Trung bình').trim() || 'Trung bình',
+      evidenceLink: String(raw.evidenceLink ?? raw.evidenceUrl ?? '').trim(),
+      evidenceDriveUrl: String(raw.evidenceDriveUrl ?? raw.evidenceUrl ?? '').trim(),
+      evidenceDisplay: String(raw.evidenceDisplay ?? raw.evidenceUrl ?? raw.evidenceLink ?? '').trim(),
+      description: String(raw.description ?? '').trim(),
+      status: String(raw.status ?? '').trim() || 'Mới tiếp nhận',
+      assignee: String(raw.assignee ?? '').trim(),
+      resolutionNote: String(raw.techNote ?? raw.resolutionNote ?? '').trim(),
+      techNote: String(raw.techNote ?? raw.resolutionNote ?? '').trim(),
+      createdAt: raw.createdAt || raw.timestamp || '',
+    }));
+
+    const qLower = trimmedQuery.toLowerCase();
+    const filtered = qLower
+      ? normalized.filter(
+          (t) =>
+            t.id.toLowerCase().includes(qLower) ||
+            t.studentInfo.toLowerCase().includes(qLower) ||
+            t.reporterName.toLowerCase().includes(qLower) ||
+            t.department.toLowerCase().includes(qLower) ||
+            t.description.toLowerCase().includes(qLower)
+        )
+      : normalized;
+
     return {
       ok: true,
-      tickets: Array.isArray(data.tickets) ? data.tickets : [],
+      tickets: filtered,
     };
   } catch (err) {
     return {
@@ -139,12 +182,27 @@ export async function createTicketRemote(ticket, options = {}) {
   }
 
   try {
+    const payloadBody = {
+      action: 'create',
+      ticket,
+      ticketId: ticket.id || ticket.ticketId || '',
+      department: ticket.department || '',
+      studentInfo: ticket.studentInfo || '',
+      senderInfo: ticket.reporterName || ticket.senderInfo || '',
+      errorLink: ticket.errorUrl || ticket.errorLink || '',
+      description: ticket.description || '',
+      evidenceUrl:
+        ticket.evidenceDriveUrl || ticket.evidenceLink || ticket.evidenceUrl || ticket.evidenceDisplay || '',
+      priority: ticket.severity || ticket.priority || 'Trung bình',
+      status: ticket.status || 'Mới tiếp nhận',
+    };
+
     const data = await requestWithTimeout(
       webhookUrl,
       {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'create', ticket }),
+        body: JSON.stringify(payloadBody),
       },
       options
     );
@@ -183,7 +241,8 @@ export async function createTicketRemote(ticket, options = {}) {
  * @param {{ webhookUrl?: string, storage?: Storage, fetchImpl?: typeof fetch, timeoutMs?: number }} [options]
  */
 export async function updateTicketRemote(payload, options = {}) {
-  if (!payload?.id) {
+  const targetId = String(payload?.ticketId || payload?.id || '').trim();
+  if (!targetId) {
     return { ok: false, errorCode: 'INVALID_ID', message: 'Thiếu Mã phiếu cần cập nhật.' };
   }
 
@@ -197,6 +256,7 @@ export async function updateTicketRemote(payload, options = {}) {
   }
 
   try {
+    const noteValue = payload.techNote ?? payload.resolutionNote ?? '';
     const data = await requestWithTimeout(
       webhookUrl,
       {
@@ -204,10 +264,12 @@ export async function updateTicketRemote(payload, options = {}) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'update',
-          id: payload.id,
+          ticketId: targetId,
+          id: targetId,
           status: payload.status,
           assignee: payload.assignee,
-          resolutionNote: payload.resolutionNote,
+          techNote: noteValue,
+          resolutionNote: noteValue,
         }),
       },
       options
@@ -221,7 +283,7 @@ export async function updateTicketRemote(payload, options = {}) {
       };
     }
 
-    return { ok: true, id: data.id || payload.id };
+    return { ok: true, id: data.id || data.ticketId || targetId };
   } catch (err) {
     return {
       ok: false,

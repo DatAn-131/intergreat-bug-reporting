@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Send,
 } from 'lucide-react';
+import { SENDER_STORAGE_KEY } from '../config.js';
 import { addTicket, getTickets, updateTicketLocal } from '../utils/storage.js';
 import {
   LARGE_VIDEO_THRESHOLD_BYTES,
@@ -90,6 +91,14 @@ function loadFormDraft() {
   }
 }
 
+function loadSavedSender() {
+  try {
+    return localStorage.getItem(SENDER_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 function clearFormDraft() {
   try {
     localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -112,7 +121,9 @@ export default function ReportFormTab({
   const [errorUrl, setErrorUrl] = useState(initialDraft.current?.errorUrl || '');
   const [evidenceLink, setEvidenceLink] = useState(initialDraft.current?.evidenceLink || '');
   const [description, setDescription] = useState(initialDraft.current?.description || '');
-  const [reporterName, setReporterName] = useState(initialDraft.current?.reporterName || '');
+  const [reporterName, setReporterName] = useState(
+    initialDraft.current?.reporterName || loadSavedSender()
+  );
 
   const [mediaState, setMediaState] = useState({
     mediaKind: '',
@@ -131,6 +142,17 @@ export default function ReportFormTab({
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null); // { pct, label }
   const [resultState, setResultState] = useState(null); // { ticket, syncOk, syncNote }
+
+  // Tự động lưu ghi nhớ Người báo lỗi vào localStorage
+  useEffect(() => {
+    const trimmed = reporterName.trim();
+    if (!trimmed) return;
+    try {
+      localStorage.setItem(SENDER_STORAGE_KEY, trimmed);
+    } catch {
+      // Ignore
+    }
+  }, [reporterName]);
 
   // Tự động lưu nháp form vào localStorage
   useEffect(() => {
@@ -314,7 +336,7 @@ export default function ReportFormTab({
     const saveResult = addTicket({
       ...payload,
       id: ticketId,
-      status: 'Chờ xử lý',
+      status: 'Mới tiếp nhận',
       synced: false,
       createdAt: new Date().toISOString(),
     });
@@ -439,7 +461,7 @@ export default function ReportFormTab({
     setErrorUrl('');
     setEvidenceLink('');
     setDescription('');
-    setReporterName('');
+    setReporterName(loadSavedSender());
     setErrors({});
     setGlobalError('');
     clearMedia(false);

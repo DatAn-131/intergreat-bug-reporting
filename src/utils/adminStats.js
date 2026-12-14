@@ -28,16 +28,16 @@ export function computeAdminStats(tickets = []) {
     if (!ticket) continue;
     total += 1;
 
-    const status = String(ticket.status ?? 'Chờ xử lý').trim();
-    const severity = String(ticket.severity ?? 'Trung bình').trim();
+    const status = String(ticket.status ?? 'Mới tiếp nhận').trim();
+    const severity = String(ticket.severity ?? ticket.priority ?? 'Trung bình').trim();
     const dept = String(ticket.department ?? '').trim();
 
-    if (severity === 'Khẩn cấp' && status === 'Chờ xử lý') {
+    if (severity === 'Khẩn cấp' && (status === 'Mới tiếp nhận' || status === 'Chờ xử lý')) {
       urgentPending += 1;
     }
     if (status === 'Đang kiểm tra') {
       inProgress += 1;
-    } else if (status === 'Đã khắc phục') {
+    } else if (status === 'Đã xử lý' || status === 'Đã khắc phục') {
       resolved += 1;
     }
 

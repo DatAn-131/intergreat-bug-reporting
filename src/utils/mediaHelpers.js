@@ -74,7 +74,7 @@ export function downloadFromUrl(url, downloadName) {
 }
 
 export function getStatusBadgeClass(status) {
-  if (status === 'Đã khắc phục') {
+  if (status === 'Đã xử lý' || status === 'Đã khắc phục') {
     return 'bg-[#F0FDF4] dark:bg-emerald-950/60 text-[#0D9448] dark:text-emerald-300 border border-[#BBF7D0] dark:border-emerald-800';
   }
   if (status === 'Đang kiểm tra') {

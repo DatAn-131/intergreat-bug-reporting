@@ -41,7 +41,7 @@ test('normalizeTicket gán đúng evidenceType và các giá trị mặc định
     evidenceLink: 'https://drive.google.com/file/1',
   });
   assert.equal(linkTicket.evidenceType, 'link');
-  assert.equal(linkTicket.status, 'Chờ xử lý');
+  assert.equal(linkTicket.status, 'Mới tiếp nhận');
   assert.equal(linkTicket.severity, 'Trung bình');
   assert.equal(linkTicket.synced, false);
   assert.ok(linkTicket.createdAt);

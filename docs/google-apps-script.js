@@ -101,9 +101,15 @@ function rowToTicket_(row) {
     errorUrl: String(row[6] || ''),
     description: String(row[7] || ''),
     evidenceDisplay: String(row[8] || ''),
-    status: String(row[9] || 'Chờ xử lý'),
+    status: String(row[9] || 'Mới tiếp nhận'),
     assignee: String(row[10] || ''),
     resolutionNote: String(row[11] || ''),
+    ticketId: String(row[0] || ''),
+    senderInfo: String(row[3] || ''),
+    priority: String(row[5] || 'Trung bình'),
+    errorLink: String(row[6] || ''),
+    evidenceUrl: String(row[8] || ''),
+    techNote: String(row[11] || ''),
   };
 }
 
@@ -219,6 +225,13 @@ function doPost(e) {
 
     if (action === 'create') {
       var ticket = data.ticket || data;
+      var ticketIdVal = String(ticket.id || ticket.ticketId || data.ticketId || '').trim();
+      var senderVal = String(ticket.reporterName || ticket.senderInfo || data.senderInfo || '').trim();
+      var errorUrlVal = String(ticket.errorUrl || ticket.errorLink || data.errorLink || '').trim();
+      var priorityVal = String(ticket.severity || ticket.priority || data.priority || 'Trung bình').trim();
+      var evidenceLinkVal = String(ticket.evidenceLink || ticket.evidenceUrl || data.evidenceUrl || '').trim();
+      var noteVal = String(ticket.resolutionNote || ticket.techNote || data.techNote || '').trim();
+
       var mediaBase64 = ticket.evidenceMediaBase64 || ticket.evidenceImageBase64 || '';
       var mediaFileName = ticket.evidenceVideoName || ticket.evidenceImageName || '';
       var existingDriveUrl = String(ticket.evidenceDriveUrl || '').trim();
@@ -227,7 +240,7 @@ function doPost(e) {
 
       if (!existingDriveUrl && mediaBase64) {
         try {
-          driveInfo = saveBase64MediaToDrive_(mediaBase64, mediaFileName, ticket.id);
+          driveInfo = saveBase64MediaToDrive_(mediaBase64, mediaFileName, ticketIdVal);
         } catch (driveErr) {
           driveInfo = null;
         }
@@ -238,45 +251,46 @@ function doPost(e) {
       var isVideo = ticket.evidenceMediaKind === 'video' || Boolean(ticket.evidenceVideoName);
 
       var evidenceDisplay = '';
-      if (ticket.evidenceLink && driveUrl) {
-        evidenceDisplay = ticket.evidenceLink + ' | Drive: ' + driveUrl;
+      if (evidenceLinkVal && driveUrl) {
+        evidenceDisplay = evidenceLinkVal + ' | Drive: ' + driveUrl;
       } else if (driveUrl) {
         evidenceDisplay = mediaFileName ? driveUrl + ' (' + mediaFileName + ')' : driveUrl;
-      } else if (ticket.evidenceLink) {
+      } else if (evidenceLinkVal) {
         evidenceDisplay = mediaFileName
-          ? ticket.evidenceLink + ' | Tệp: ' + mediaFileName
-          : ticket.evidenceLink;
+          ? evidenceLinkVal + ' | Tệp: ' + mediaFileName
+          : evidenceLinkVal;
       } else if (mediaFileName) {
         evidenceDisplay = (isVideo ? '[Video cục bộ] ' : '[Ảnh cục bộ] ') + mediaFileName;
       }
 
       var row = [
-        String(ticket.id || ''),
+        ticketIdVal,
         String(ticket.createdAt || new Date().toISOString()),
-        String(ticket.department || ''),
-        String(ticket.reporterName || ''),
-        String(ticket.studentInfo || ''),
-        String(ticket.severity || 'Trung bình'),
-        String(ticket.errorUrl || ''),
-        String(ticket.description || ''),
+        String(ticket.department || data.department || ''),
+        senderVal,
+        String(ticket.studentInfo || data.studentInfo || ''),
+        priorityVal,
+        errorUrlVal,
+        String(ticket.description || data.description || ''),
         evidenceDisplay,
-        String(ticket.status || 'Chờ xử lý'),
+        String(ticket.status || data.status || 'Mới tiếp nhận'),
         String(ticket.assignee || ''),
-        String(ticket.resolutionNote || ''),
+        noteVal,
       ];
       sheet.appendRow(row);
       return jsonResponse_({
         ok: true,
         action: 'create',
         id: row[0],
-        fileUrl: driveUrl || ticket.evidenceLink || '',
+        ticketId: row[0],
+        fileUrl: driveUrl || evidenceLinkVal || '',
         downloadUrl: downloadUrl,
-        evidenceUrl: driveUrl || ticket.evidenceLink || '',
+        evidenceUrl: driveUrl || evidenceLinkVal || '',
       });
     }
 
     if (action === 'update') {
-      var targetId = String(data.id || '').trim();
+      var targetId = String(data.ticketId || data.id || '').trim();
       if (!targetId) {
         return jsonResponse_({ ok: false, message: 'Thiếu Mã phiếu cần cập nhật.' });
       }
@@ -296,10 +310,11 @@ function doPost(e) {
           if (data.assignee !== undefined) {
             sheet.getRange(rowIndex, 11).setValue(String(data.assignee));
           }
-          if (data.resolutionNote !== undefined) {
-            sheet.getRange(rowIndex, 12).setValue(String(data.resolutionNote));
+          var updateNote = data.techNote !== undefined ? data.techNote : data.resolutionNote;
+          if (updateNote !== undefined) {
+            sheet.getRange(rowIndex, 12).setValue(String(updateNote));
           }
-          return jsonResponse_({ ok: true, action: 'update', id: targetId });
+          return jsonResponse_({ ok: true, action: 'update', id: targetId, ticketId: targetId });
         }
       }
 

@@ -43,14 +43,14 @@ function writeSessionUnlocked(val) {
 
 function AdminTicketCard({ ticket, sessionVideoMap, onOpenMedia, onTicketUpdated }) {
   const [assignee, setAssignee] = useState(ticket.assignee || '');
-  const [status, setStatus] = useState(ticket.status || 'Chờ xử lý');
+  const [status, setStatus] = useState(ticket.status || 'Mới tiếp nhận');
   const [resolutionNote, setResolutionNote] = useState(ticket.resolutionNote || '');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState({ text: '', color: '' });
 
   useEffect(() => {
     setAssignee(ticket.assignee || '');
-    setStatus(ticket.status || 'Chờ xử lý');
+    setStatus(ticket.status || 'Mới tiếp nhận');
     setResolutionNote(ticket.resolutionNote || '');
   }, [ticket.assignee, ticket.status, ticket.resolutionNote]);
 
@@ -83,8 +83,10 @@ function AdminTicketCard({ ticket, sessionVideoMap, onOpenMedia, onTicketUpdated
     if (getWebhookUrl()) {
       const remoteRes = await updateTicketRemote({
         id: ticket.id,
+        ticketId: ticket.id,
         status,
         assignee: nextAssignee,
+        techNote: nextNote,
         resolutionNote: nextNote,
       });
       if (remoteRes.ok) {
@@ -619,9 +621,9 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
               className="w-full min-h-11 sm:min-h-[38px] px-2.5 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border border-[#CCCCCC] dark:border-slate-600 rounded-[4px] outline-none cursor-pointer"
             >
               <option value="">Tất cả trạng thái</option>
-              <option value="Chờ xử lý">Chờ xử lý</option>
+              <option value="Mới tiếp nhận">Mới tiếp nhận</option>
               <option value="Đang kiểm tra">Đang kiểm tra</option>
-              <option value="Đã khắc phục">Đã khắc phục</option>
+              <option value="Đã xử lý">Đã xử lý</option>
             </select>
             <select
               value={severityFilter}
