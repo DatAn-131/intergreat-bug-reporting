@@ -221,6 +221,7 @@ export function validateTicketForm(input) {
   const errors = {};
   const department = String(input.department ?? '').trim();
   const studentInfo = String(input.studentInfo ?? '').trim();
+  const reporterName = String(input.reporterName ?? '').trim();
   const severity = String(input.severity ?? 'Trung bình').trim();
   const errorUrl = String(input.errorUrl ?? '').trim();
   const evidenceLink = String(input.evidenceLink ?? '').trim();
@@ -237,6 +238,10 @@ export function validateTicketForm(input) {
 
   if (!studentInfo) {
     errors.studentInfo = 'Vui lòng nhập thông tin học viên (Tên / Mã HV / Lớp).';
+  }
+
+  if (!reporterName) {
+    errors.reporterName = 'Vui lòng nhập tên người báo lỗi.';
   }
 
   if (errorUrl && !isValidHttpUrl(errorUrl)) {

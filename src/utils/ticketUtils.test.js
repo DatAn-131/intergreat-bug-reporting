@@ -80,17 +80,19 @@ test('toDirectDriveDownloadUrl và buildEvidenceDownloadName tạo link tải v�
   );
 });
 
-test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; Link lỗi không bắt buộc nhưng phải đúng URL nếu có nhập', () => {
+test('validateTicketForm bắt buộc Bộ phận, Học viên, Người báo lỗi, Bằng chứng; Link lỗi không bắt buộc nhưng phải đúng URL nếu có nhập', () => {
   const emptyRes = validateTicketForm({});
   assert.equal(emptyRes.valid, false);
   assert.ok(emptyRes.errors.department);
   assert.ok(emptyRes.errors.studentInfo);
+  assert.ok(emptyRes.errors.reporterName);
   assert.equal(emptyRes.errors.errorUrl, undefined);
   assert.ok(emptyRes.errors.evidence);
 
   const validWithoutErrorUrl = validateTicketForm({
     department: 'AC',
     studentInfo: 'Lê Văn C - HV2001',
+    reporterName: 'Minh AC',
     evidenceLink: 'https://drive.google.com/file/d/xyz',
   });
   assert.equal(validWithoutErrorUrl.valid, true);
@@ -99,6 +101,7 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; 
   const invalidErrorUrl = validateTicketForm({
     department: 'AC',
     studentInfo: 'Lê Văn C - HV2001',
+    reporterName: 'Minh AC',
     errorUrl: 'khong-phai-url',
     evidenceLink: 'https://drive.google.com/file/d/xyz',
   });
@@ -108,6 +111,7 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; 
   const validWithLink = validateTicketForm({
     department: 'EC',
     studentInfo: 'Nguyễn Văn A - HV1024',
+    reporterName: 'Lan EC',
     errorUrl: 'https://lms.example.com/123',
     evidenceLink: 'https://drive.google.com/file/d/abc',
   });
@@ -117,6 +121,7 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; 
   const validWithImage = validateTicketForm({
     department: 'GV',
     studentInfo: 'Trần Thị B - Lớp IELTS 5.5',
+    reporterName: 'Thầy Nam GV',
     errorUrl: 'https://lms.example.com/456',
     evidenceImageBase64: 'data:image/jpeg;base64,/9j/4AAQ',
   });
@@ -125,6 +130,7 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; 
   const validWithVideo = validateTicketForm({
     department: 'AC',
     studentInfo: 'Phạm D',
+    reporterName: 'Hà AC',
     evidenceVideoName: 'loi-he-thong.mov',
   });
   assert.equal(validWithVideo.valid, true);
@@ -132,6 +138,7 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Bằng chứng; 
   const badEvidenceUrl = validateTicketForm({
     department: 'B2B',
     studentInfo: 'Công ty X',
+    reporterName: 'Tú B2B',
     errorUrl: 'https://lms.example.com/456',
     evidenceLink: 'drive.google.com/abc',
   });
