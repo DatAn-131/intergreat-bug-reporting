@@ -7,7 +7,7 @@ const ENV_WEBHOOK_URL =
 
 export const DEFAULT_WEBHOOK_URL =
   ENV_WEBHOOK_URL ||
-  'https://script.google.com/macros/s/AKfycbxn1mBzzDFtQvMLIM-yeyr9gnzlzad3Gdp5bBwLVPp6OzqGCW9AEYcHdpshAIaR1-9L/exec';
+  'https://script.google.com/macros/s/AKfycbwdkYqWiWA1c3yrCaamxsi017tG2NbJyOgkLfemP27TdQ7eQlwUdFQHO0l-teU9F4_5/exec';
 
 export const DEFAULT_ADMIN_PIN = '1312003';
 

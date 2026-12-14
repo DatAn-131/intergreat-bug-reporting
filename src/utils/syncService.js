@@ -61,6 +61,7 @@ async function requestWithTimeout(url, fetchOptions = {}, options = {}) {
 
   try {
     const response = await fetchImpl(url, {
+      redirect: 'follow',
       ...fetchOptions,
       signal: controller.signal,
     });
@@ -97,7 +98,11 @@ export async function fetchTicketsRemote(query = '', options = {}) {
       ? `${webhookUrl}${separator}q=${encodeURIComponent(trimmedQuery)}`
       : webhookUrl;
 
-    const data = await requestWithTimeout(targetUrl, { method: 'GET' }, options);
+    const data = await requestWithTimeout(
+      targetUrl,
+      { method: 'GET', redirect: 'follow' },
+      options
+    );
     if (!data || data.ok === false) {
       return {
         ok: false,
@@ -201,6 +206,7 @@ export async function createTicketRemote(ticket, options = {}) {
       webhookUrl,
       {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(payloadBody),
       },
@@ -261,6 +267,7 @@ export async function updateTicketRemote(payload, options = {}) {
       webhookUrl,
       {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'update',
@@ -316,6 +323,7 @@ export async function initResumableUploadRemote(meta, options = {}) {
       webhookUrl,
       {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'initResumableUpload',
@@ -363,6 +371,7 @@ export async function setPublicPermissionRemote(fileId, options = {}) {
       webhookUrl,
       {
         method: 'POST',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action: 'setPublicPermission', fileId }),
       },
