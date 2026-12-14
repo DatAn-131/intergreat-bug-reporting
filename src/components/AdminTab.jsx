@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Archive } from 'lucide-react';
 import {
   DEFAULT_ADMIN_PIN,
   ADMIN_SESSION_KEY,
@@ -41,7 +42,25 @@ function writeSessionUnlocked(val) {
   }
 }
 
-function AdminTicketCard({ ticket, sessionVideoMap, onOpenMedia, onTicketUpdated }) {
+function isResolvedStatus(status) {
+  const s = String(status || '').trim();
+  return s === 'Đã xử lý' || s === 'Đã khắc phục';
+}
+
+const PRIORITY_RANK = {
+  'Khẩn cấp': 0,
+  Cao: 1,
+  'Trung bình': 2,
+  Thấp: 3,
+};
+
+function AdminTicketCard({
+  ticket,
+  sessionVideoMap,
+  onOpenMedia,
+  onTicketUpdated,
+  onQuickArchive,
+}) {
   const [assignee, setAssignee] = useState(ticket.assignee || '');
   const [status, setStatus] = useState(ticket.status || 'Mới tiếp nhận');
   const [resolutionNote, setResolutionNote] = useState(ticket.resolutionNote || '');
@@ -104,13 +123,20 @@ function AdminTicketCard({ ticket, sessionVideoMap, onOpenMedia, onTicketUpdated
       });
     }
 
+    const prevStatus = ticket.status || 'Mới tiếp nhận';
     setSaving(false);
-    onTicketUpdated(ticket.id, {
-      status,
-      assignee: nextAssignee,
-      resolutionNote: nextNote,
-    });
+    onTicketUpdated(
+      ticket.id,
+      {
+        status,
+        assignee: nextAssignee,
+        resolutionNote: nextNote,
+      },
+      prevStatus
+    );
   }
+
+  const isTicketResolved = isResolvedStatus(ticket.status || 'Mới tiếp nhận');
 
   return (
     <article className="border border-[#DCE1E5] dark:border-slate-700 rounded-[6px] p-3.5 bg-[#FAFAFA] dark:bg-slate-900/60">
@@ -142,9 +168,22 @@ function AdminTicketCard({ ticket, sessionVideoMap, onOpenMedia, onTicketUpdated
             </span>
           )}
         </div>
-        <span className="text-[12px] text-[#66676D] dark:text-slate-400">
-          {formatDateTimeVN(ticket.createdAt)}
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {isTicketResolved && onQuickArchive && (
+            <button
+              type="button"
+              onClick={() => onQuickArchive(ticket.id)}
+              title="Ẩn khỏi danh sách / Lưu trữ"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11.5px] font-semibold rounded-[4px] border border-[#DCE1E5] dark:border-slate-600 bg-white dark:bg-slate-800 text-[#66676D] dark:text-slate-300 hover:text-[#2C8A74] dark:hover:text-[#43B89C] hover:border-[#43B89C] cursor-pointer transition-colors"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>Lưu trữ</span>
+            </button>
+          )}
+          <span className="text-[12px] text-[#66676D] dark:text-slate-400">
+            {formatDateTimeVN(ticket.createdAt)}
+          </span>
+        </div>
       </div>
 
       <div className="text-[13px] flex flex-col gap-1 mb-2.5 break-words">
@@ -309,6 +348,8 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
   const [ticketsCache, setTicketsCache] = useState([]);
   const [statusMsg, setStatusMsg] = useState('');
 
+  const [viewMode, setViewMode] = useState('pending'); // 'pending' | 'archived'
+  const [hiddenInViewIds, setHiddenInViewIds] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
@@ -337,6 +378,7 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
     }
 
     setTicketsCache(res.tickets);
+    setHiddenInViewIds([]);
     setStatusMsg(`Đã tải ${res.tickets.length} phiếu từ Google Sheets.`);
   }, []);
 
@@ -399,11 +441,24 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
     });
   }
 
-  function handleTicketUpdated(ticketId, patch) {
+  function handleTicketUpdated(ticketId, patch, prevStatus) {
     setTicketsCache((prev) =>
       prev.map((t) => (t.id === ticketId ? { ...t, ...patch } : t))
     );
-    onToast?.(`Đã cập nhật tiến độ cho phiếu ${ticketId}`);
+    const wasResolved = isResolvedStatus(prevStatus);
+    const nowResolved = isResolvedStatus(patch.status);
+    if (!wasResolved && nowResolved) {
+      onToast?.('Đã lưu và chuyển phiếu sang mục Lưu trữ');
+    } else if (wasResolved && !nowResolved) {
+      onToast?.('Đã khôi phục phiếu về danh sách Cần xử lý');
+    } else {
+      onToast?.(`Đã cập nhật tiến độ cho phiếu ${ticketId}`);
+    }
+  }
+
+  function handleQuickArchive(ticketId) {
+    setHiddenInViewIds((prev) => (prev.includes(ticketId) ? prev : [...prev, ticketId]));
+    onToast?.('Đã thu gọn phiếu vào mục Lưu trữ');
   }
 
   if (!unlocked) {
@@ -443,15 +498,48 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
   }
 
   const stats = computeAdminStats(ticketsCache);
+  const pendingCount = ticketsCache.filter(
+    (t) => !isResolvedStatus(t.status || 'Mới tiếp nhận')
+  ).length;
+  const archivedCount = ticketsCache.filter((t) =>
+    isResolvedStatus(t.status || 'Mới tiếp nhận')
+  ).length;
+
   const q = searchQuery.trim().toLowerCase();
-  const filtered = ticketsCache.filter((ticket) => {
-    if (statusFilter && (ticket.status || 'Chờ xử lý') !== statusFilter) return false;
-    if (severityFilter && (ticket.severity || 'Trung bình') !== severityFilter) return false;
-    if (deptFilter && ticket.department !== deptFilter) return false;
-    if (!q) return true;
-    const haystack = `${ticket.id} ${ticket.studentInfo} ${ticket.reporterName || ''} ${ticket.assignee || ''}`.toLowerCase();
-    return haystack.includes(q);
-  });
+  const isSearchingAll = q.length > 0;
+
+  const filtered = ticketsCache
+    .filter((ticket) => {
+      if (hiddenInViewIds.includes(ticket.id)) return false;
+
+      const tStatus = ticket.status || 'Mới tiếp nhận';
+      const resolved = isResolvedStatus(tStatus);
+
+      if (!isSearchingAll) {
+        if (viewMode === 'pending' && resolved) return false;
+        if (viewMode === 'archived' && !resolved) return false;
+      }
+
+      if (statusFilter) {
+        if (statusFilter === 'Đã xử lý') {
+          if (!resolved) return false;
+        } else if (tStatus !== statusFilter) {
+          return false;
+        }
+      }
+      if (severityFilter && (ticket.severity || 'Trung bình') !== severityFilter) return false;
+      if (deptFilter && ticket.department !== deptFilter) return false;
+
+      if (!q) return true;
+      const haystack = `${ticket.id} ${ticket.studentInfo} ${ticket.reporterName || ''} ${ticket.assignee || ''}`.toLowerCase();
+      return haystack.includes(q);
+    })
+    .sort((a, b) => {
+      const rankA = PRIORITY_RANK[a.severity || 'Trung bình'] ?? 99;
+      const rankB = PRIORITY_RANK[b.severity || 'Trung bình'] ?? 99;
+      if (rankA !== rankB) return rankA - rankB;
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -604,6 +692,58 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
 
       {/* Danh sách & xử lý phiếu */}
       <div className="bg-white dark:bg-slate-800 border border-[#DCE1E5] dark:border-slate-700 rounded-[6px] p-4 sm:p-[18px] transition-colors">
+        {/* Sub-tabs: Cần xử lý / Đã xử lý & Lưu trữ */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#DCE1E5] dark:border-slate-700">
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Chế độ xem phiếu">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'pending' && !isSearchingAll}
+              onClick={() => {
+                setViewMode('pending');
+                setHiddenInViewIds([]);
+                if (statusFilter === 'Đã xử lý') setStatusFilter('');
+              }}
+              className={`min-h-10 px-3.5 py-1.5 rounded-[6px] text-[13.5px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-all duration-200 ${
+                viewMode === 'pending' && !isSearchingAll
+                  ? 'bg-[#EBF8F5] dark:bg-teal-950/70 text-[#2C8A74] dark:text-[#43B89C] border border-[#43B89C]'
+                  : 'bg-[#F4F6F7] dark:bg-slate-900 text-[#66676D] dark:text-slate-300 border border-transparent hover:bg-[#EAEEF1] dark:hover:bg-slate-700'
+              }`}
+            >
+              <span>Cần xử lý</span>
+              <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 text-[11.5px] font-bold rounded-full bg-white dark:bg-slate-800 text-[#2C8A74] dark:text-[#43B89C] border border-[#B7E6DA] dark:border-teal-800">
+                {pendingCount}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'archived' && !isSearchingAll}
+              onClick={() => {
+                setViewMode('archived');
+                setHiddenInViewIds([]);
+                if (statusFilter && statusFilter !== 'Đã xử lý') setStatusFilter('');
+              }}
+              className={`min-h-10 px-3.5 py-1.5 rounded-[6px] text-[13.5px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-all duration-200 ${
+                viewMode === 'archived' && !isSearchingAll
+                  ? 'bg-[#EBF8F5] dark:bg-teal-950/70 text-[#2C8A74] dark:text-[#43B89C] border border-[#43B89C]'
+                  : 'bg-[#F4F6F7] dark:bg-slate-900 text-[#66676D] dark:text-slate-300 border border-transparent hover:bg-[#EAEEF1] dark:hover:bg-slate-700'
+              }`}
+            >
+              <Archive className="w-4 h-4 shrink-0" />
+              <span>Đã xử lý / Lưu trữ</span>
+              <span className="inline-flex items-center justify-center min-w-[22px] h-[20px] px-1.5 text-[11.5px] font-bold rounded-full bg-white dark:bg-slate-800 text-[#66676D] dark:text-slate-300 border border-[#DCE1E5] dark:border-slate-600">
+                {archivedCount}
+              </span>
+            </button>
+          </div>
+          {isSearchingAll && (
+            <span className="text-[12px] font-medium text-[#2C8A74] dark:text-[#43B89C] bg-[#EBF8F5] dark:bg-teal-950/50 px-2.5 py-1 rounded-[4px]">
+              Đang tìm xuyên suốt tất cả phiếu (gồm Lưu trữ)
+            </span>
+          )}
+        </div>
+
         <div className="flex flex-col gap-2.5 mb-3.5">
           <div className="grid grid-cols-1 md:grid-cols-[1.4fr_repeat(3,1fr)] gap-2">
             <input
@@ -697,6 +837,7 @@ export default function AdminTab({ isActive, sessionVideoMap, onOpenMedia, onToa
                 sessionVideoMap={sessionVideoMap}
                 onOpenMedia={onOpenMedia}
                 onTicketUpdated={handleTicketUpdated}
+                onQuickArchive={handleQuickArchive}
               />
             ))
           )}
