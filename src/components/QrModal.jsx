@@ -3,15 +3,27 @@ import { renderQrToCanvas } from '../utils/qrGenerator.js';
 import { copyTextToClipboard } from '../utils/zaloFormatter.js';
 import logoImg from '../../assets/intergreat-logo.png';
 
+const PRODUCTION_APP_URL = 'https://intergreat-bug-reporting.vercel.app/';
+
 function getCleanAppUrl() {
-  if (
-    typeof window !== 'undefined' &&
-    window.location.origin &&
-    window.location.origin !== 'null'
-  ) {
-    return `${window.location.origin}${window.location.pathname}`;
+  if (typeof window !== 'undefined') {
+    const origin = window.location.origin || '';
+    const hostname = window.location.hostname || '';
+    const isLocal =
+      !origin ||
+      origin === 'null' ||
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '[::1]';
+
+    if (!isLocal) {
+      const path = window.location.pathname && window.location.pathname !== '/'
+        ? window.location.pathname
+        : '/';
+      return `${origin}${path}`;
+    }
   }
-  return String(window.location.href || '').split('#')[0].split('?')[0];
+  return PRODUCTION_APP_URL;
 }
 
 export default function QrModal({ isOpen, onClose, onToast }) {
