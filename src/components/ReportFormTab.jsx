@@ -67,32 +67,28 @@ const COMMON_ISSUE_TEMPLATES = [
     id: 'mic',
     label: 'Mất Mic / Không thu tiếng',
     Icon: MicOff,
-    template:
-      'Sự cố: Mất Mic / Không thu tiếng trong lớp học.\n- Thiết bị đang dùng: (Laptop / PC / Tai nghe rời)\n- Trình duyệt: Chrome\n- Đã kiểm tra quyền Micro nhưng vẫn không nhận tín hiệu.',
+    template: 'Mất Mic / Không thu tiếng trong lớp học.\n',
     tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Bấm biểu tượng ổ khóa (hoặc cài đặt trang) bên trái thanh địa chỉ Chrome → bật quyền Micro (Allow) → tải lại trang (F5) và kiểm tra giắc cắm/nút mute trên tai nghe.',
   },
   {
     id: 'camera',
     label: 'Mất Camera / Không lên hình',
     Icon: VideoOff,
-    template:
-      'Sự cố: Mất Camera / Không hiển thị hình ảnh.\n- Thiết bị đang dùng: (Webcam tích hợp / Webcam rời)\n- Đã thử bật Camera trên lớp học nhưng màn hình đen hoặc báo không tìm thấy thiết bị.',
+    template: 'Mất Camera / Không lên hình trong lớp học.\n',
     tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Bấm biểu tượng ổ khóa trên thanh địa chỉ Chrome → bật quyền Camera (Allow), đồng thời đóng các ứng dụng khác đang chiếm Camera (Zalo, Zoom, Meet...) rồi tải lại trang.',
   },
   {
     id: 'speaker',
     label: 'Loa không nghe thấy / Bị rè',
     Icon: VolumeX,
-    template:
-      'Sự cố: Loa không có tiếng hoặc âm thanh bị rè/ngắt quãng.\n- Thiết bị phát: (Loa máy tính / Tai nghe)\n- Tình trạng: Không nghe được âm thanh từ giáo viên/hệ thống.',
+    template: 'Loa không nghe thấy tiếng hoặc bị rè trong lớp học.\n',
     tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Kiểm tra biểu tượng Loa ở góc phải thanh Taskbar Windows để chọn đúng thiết bị đầu ra (tai nghe/loa mặc định), kiểm tra mức âm lượng và thử rút ra cắm lại tai nghe.',
   },
   {
     id: 'network',
     label: 'Không truy cập được Web / Lớp học',
     Icon: WifiOff,
-    template:
-      'Sự cố: Không truy cập được trang web / vào lớp học bị lỗi.\n- Thông báo lỗi hiển thị trên màn hình: (VD: Không thể kết nối / Màn hình trắng / Quay vòng liên tục)\n- Thời điểm gặp lỗi: ',
+    template: 'Không truy cập được vào trang web / phòng học trực tuyến.\n',
     tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Thử mở link bằng cửa sổ Ẩn danh (Ctrl + Shift + N), xóa cache trình duyệt hoặc chuyển thử sang mạng 4G/điểm phát sóng di động để kiểm tra lỗi do mạng nội bộ.',
   },
 ];
@@ -742,11 +738,97 @@ export default function ReportFormTab({
         )}
       </div>
 
-      {/* 4. Link lỗi & Bằng chứng đính kèm (không bắt buộc) */}
+      {/* 4. Mức độ ảnh hưởng & Mô tả lỗi (kèm Lỗi thường gặp) */}
+      <div className="mb-5">
+        <label className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-2">
+          4. Mức độ ảnh hưởng &amp; Mô tả lỗi (kèm Lỗi thường gặp) <span className="text-[#DC2626]">*</span>
+        </label>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3.5" role="radiogroup" aria-label="Chọn mức độ lỗi">
+          {SEVERITY_OPTIONS.map((opt) => {
+            const SevIcon = opt.Icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={severity === opt.value}
+                onClick={() => setSeverity(opt.value)}
+                className={getSeverityChipClass(opt.value, severity === opt.value)}
+              >
+                <SevIcon className="w-4 h-4 shrink-0" />
+                <span>{opt.value}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Chọn nhanh Lỗi thường gặp */}
+        <div className="mb-3">
+          <div className="text-[12.5px] font-semibold text-[#66676D] dark:text-slate-300 mb-1.5">
+            Chọn nhanh Lỗi thường gặp (tự điền mẫu mô tả &amp; gợi ý kiểm tra):
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {COMMON_ISSUE_TEMPLATES.map((issue) => {
+              const IssueIcon = issue.Icon;
+              const isSelected = selectedQuickIssue === issue.id;
+              return (
+                <button
+                  key={issue.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedQuickIssue(issue.id);
+                    setDescription(issue.template);
+                  }}
+                  className={`min-h-10 px-3 py-2 rounded-[6px] border text-left text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-all duration-200 ${
+                    isSelected
+                      ? 'border-[#43B89C] bg-[#EBF8F5] dark:bg-teal-950/60 text-[#2C8A74] dark:text-[#43B89C]'
+                      : 'border-[#DCE1E5] dark:border-slate-600 bg-white dark:bg-slate-900 text-[#333333] dark:text-slate-200 hover:border-[#43B89C] hover:bg-[#FAFBFC] dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <IssueIcon className="w-4 h-4 shrink-0" />
+                  <span>{issue.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedQuickIssue && (() => {
+            const activeIssue = COMMON_ISSUE_TEMPLATES.find((i) => i.id === selectedQuickIssue);
+            if (!activeIssue) return null;
+            return (
+              <div className="mt-2.5 px-3 py-2.5 rounded-[6px] border border-[#FDE68A] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/40 text-[#92400E] dark:text-amber-200 text-[12.5px] leading-relaxed flex items-start gap-2">
+                <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706] dark:text-amber-400" />
+                <span>{activeIssue.tip}</span>
+              </div>
+            );
+          })()}
+        </div>
+
+        <label
+          htmlFor="input-description"
+          className="block text-[13px] font-semibold text-[#66676D] dark:text-slate-300 mb-1.5"
+        >
+          Mô tả chi tiết lỗi
+        </label>
+        <div className="relative">
+          <MessageSquarePlus className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-3 pointer-events-none" />
+          <textarea
+            id="input-description"
+            rows={4}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Mô tả ngắn thao tác trước khi gặp lỗi hoặc chọn nhanh thẻ lỗi thường gặp phía trên..."
+            className="w-full pl-9 pr-3 py-2.5 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border border-[#CCCCCC] dark:border-slate-600 rounded-[6px] outline-none resize-y min-h-[96px] transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15"
+          />
+        </div>
+      </div>
+
+      {/* 5. Link lỗi & Bằng chứng đính kèm (không bắt buộc) */}
       <div id="field-group-errorUrl" className="mb-5">
         <div id="field-group-evidence">
           <label className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5">
-            4. Link lỗi &amp; Bằng chứng đính kèm{' '}
+            5. Link lỗi &amp; Bằng chứng đính kèm{' '}
             <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
               (không bắt buộc)
             </span>
@@ -874,92 +956,6 @@ export default function ReportFormTab({
               )}
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* 5. Mức độ ảnh hưởng & Mô tả lỗi (kèm Lỗi thường gặp) */}
-      <div className="mb-5">
-        <label className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-2">
-          5. Mức độ ảnh hưởng &amp; Mô tả lỗi (kèm Lỗi thường gặp) <span className="text-[#DC2626]">*</span>
-        </label>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3.5" role="radiogroup" aria-label="Chọn mức độ lỗi">
-          {SEVERITY_OPTIONS.map((opt) => {
-            const SevIcon = opt.Icon;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={severity === opt.value}
-                onClick={() => setSeverity(opt.value)}
-                className={getSeverityChipClass(opt.value, severity === opt.value)}
-              >
-                <SevIcon className="w-4 h-4 shrink-0" />
-                <span>{opt.value}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Chọn nhanh Lỗi thường gặp */}
-        <div className="mb-3">
-          <div className="text-[12.5px] font-semibold text-[#66676D] dark:text-slate-300 mb-1.5">
-            Chọn nhanh Lỗi thường gặp (tự điền mẫu mô tả &amp; gợi ý kiểm tra):
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {COMMON_ISSUE_TEMPLATES.map((issue) => {
-              const IssueIcon = issue.Icon;
-              const isSelected = selectedQuickIssue === issue.id;
-              return (
-                <button
-                  key={issue.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => {
-                    setSelectedQuickIssue(issue.id);
-                    setDescription(issue.template);
-                  }}
-                  className={`min-h-10 px-3 py-2 rounded-[6px] border text-left text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-all duration-200 ${
-                    isSelected
-                      ? 'border-[#43B89C] bg-[#EBF8F5] dark:bg-teal-950/60 text-[#2C8A74] dark:text-[#43B89C]'
-                      : 'border-[#DCE1E5] dark:border-slate-600 bg-white dark:bg-slate-900 text-[#333333] dark:text-slate-200 hover:border-[#43B89C] hover:bg-[#FAFBFC] dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <IssueIcon className="w-4 h-4 shrink-0" />
-                  <span>{issue.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedQuickIssue && (() => {
-            const activeIssue = COMMON_ISSUE_TEMPLATES.find((i) => i.id === selectedQuickIssue);
-            if (!activeIssue) return null;
-            return (
-              <div className="mt-2.5 px-3 py-2.5 rounded-[6px] border border-[#FDE68A] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/40 text-[#92400E] dark:text-amber-200 text-[12.5px] leading-relaxed flex items-start gap-2">
-                <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706] dark:text-amber-400" />
-                <span>{activeIssue.tip}</span>
-              </div>
-            );
-          })()}
-        </div>
-
-        <label
-          htmlFor="input-description"
-          className="block text-[13px] font-semibold text-[#66676D] dark:text-slate-300 mb-1.5"
-        >
-          Mô tả chi tiết lỗi
-        </label>
-        <div className="relative">
-          <MessageSquarePlus className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-3 pointer-events-none" />
-          <textarea
-            id="input-description"
-            rows={4}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Mô tả ngắn thao tác trước khi gặp lỗi hoặc chọn nhanh thẻ lỗi thường gặp phía trên..."
-            className="w-full pl-9 pr-3 py-2.5 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border border-[#CCCCCC] dark:border-slate-600 rounded-[6px] outline-none resize-y min-h-[96px] transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15"
-          />
         </div>
       </div>
 
