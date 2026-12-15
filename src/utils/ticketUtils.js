@@ -249,7 +249,12 @@ export function validateTicketForm(input) {
   }
 
   const hasLink = Boolean(evidenceLink);
-  if (hasLink && !isValidHttpUrl(evidenceLink)) {
+  const hasMedia = Boolean(evidenceImageBase64 || evidenceVideoName);
+  const isEvidenceRequired = department === 'EC' || department === 'B2B';
+  if (isEvidenceRequired && !hasLink && !hasMedia) {
+    errors.evidence =
+      'Bộ phận EC và B2B bắt buộc phải đính kèm link hoặc ảnh/video minh chứng lỗi.';
+  } else if (hasLink && !isValidHttpUrl(evidenceLink)) {
     errors.evidence = 'Link bằng chứng phải bắt đầu bằng http:// hoặc https://.';
   }
 

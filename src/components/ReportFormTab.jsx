@@ -175,6 +175,7 @@ export default function ReportFormTab({
   });
 
   const [errors, setErrors] = useState({});
+  const isEvidenceRequired = department === 'EC' || department === 'B2B';
   const [globalError, setGlobalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null); // { pct, label }
@@ -624,7 +625,7 @@ export default function ReportFormTab({
                 aria-pressed={selected}
                 onClick={() => {
                   setDepartment(opt.code);
-                  setErrors((prev) => ({ ...prev, department: '' }));
+                  setErrors((prev) => ({ ...prev, department: '', evidence: '' }));
                 }}
                 className={`relative min-h-11 p-3 rounded-[8px] border text-left flex flex-col items-start gap-2 cursor-pointer transition-all duration-200 ${
                   selected
@@ -829,9 +830,15 @@ export default function ReportFormTab({
         <div id="field-group-evidence">
           <label className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5">
             5. Link lỗi &amp; Bằng chứng đính kèm{' '}
-            <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
-              (không bắt buộc)
-            </span>
+            {isEvidenceRequired ? (
+              <span className="font-normal text-[12.5px] text-[#DC2626] dark:text-red-400">
+                (Minh chứng bắt buộc đối với EC &amp; B2B)
+              </span>
+            ) : (
+              <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
+                (không bắt buộc)
+              </span>
+            )}
           </label>
 
           <div className="p-3 sm:p-3.5 rounded-[8px] border border-[#DCE1E5] dark:border-slate-700 bg-[#FAFBFC] dark:bg-slate-900/40 flex flex-col gap-3">
@@ -871,7 +878,19 @@ export default function ReportFormTab({
                 htmlFor="input-evidence-link"
                 className="block text-[12.5px] font-semibold text-[#66676D] dark:text-slate-300 mb-1"
               >
-                Link ảnh/video minh chứng hoặc tải tệp từ máy
+                Link ảnh/video minh chứng hoặc tải tệp từ máy{' '}
+                {isEvidenceRequired ? (
+                  <>
+                    <span className="text-[#DC2626]">*</span>{' '}
+                    <span className="font-normal text-[12px] text-[#DC2626] dark:text-red-400">
+                      (Bắt buộc đối với bộ phận EC &amp; B2B)
+                    </span>
+                  </>
+                ) : (
+                  <span className="font-normal text-[12px] text-[#66676D] dark:text-slate-400">
+                    (không bắt buộc)
+                  </span>
+                )}
               </label>
               <div className="relative">
                 <Paperclip className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -891,7 +910,13 @@ export default function ReportFormTab({
                 />
               </div>
 
-              <div className="flex items-center gap-3 mt-2 px-3.5 py-2.5 border-[1.5px] border-dashed border-[#9899A6] dark:border-slate-600 rounded-[8px] bg-white dark:bg-slate-900/70 flex-wrap transition-all duration-200 hover:border-[#43B89C]">
+              <div
+                className={`flex items-center gap-3 mt-2 px-3.5 py-2.5 border-[1.5px] border-dashed rounded-[8px] bg-white dark:bg-slate-900/70 flex-wrap transition-all duration-200 hover:border-[#43B89C] ${
+                  errors.evidence
+                    ? 'border-[#DC2626] dark:border-red-500'
+                    : 'border-[#9899A6] dark:border-slate-600'
+                }`}
+              >
                 <label
                   htmlFor="input-evidence-file"
                   className="inline-flex items-center justify-center gap-2 min-h-10 px-3.5 py-2 text-[13px] font-semibold rounded-[6px] border border-[#CCCCCC] dark:border-slate-600 bg-[#FAFBFC] dark:bg-slate-700 text-[#333333] dark:text-slate-100 hover:bg-[#F4F6F7] dark:hover:bg-slate-600 cursor-pointer transition-all duration-200"
