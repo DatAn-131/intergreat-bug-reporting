@@ -249,10 +249,7 @@ export function validateTicketForm(input) {
   }
 
   const hasLink = Boolean(evidenceLink);
-  const hasMedia = Boolean(evidenceImageBase64 || evidenceVideoName);
-  if (!hasLink && !hasMedia) {
-    errors.evidence = 'Vui lòng dán link bằng chứng hoặc tải lên ít nhất 1 ảnh/video.';
-  } else if (hasLink && !isValidHttpUrl(evidenceLink)) {
+  if (hasLink && !isValidHttpUrl(evidenceLink)) {
     errors.evidence = 'Link bằng chứng phải bắt đầu bằng http:// hoặc https://.';
   }
 

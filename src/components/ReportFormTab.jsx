@@ -713,7 +713,10 @@ export default function ReportFormTab({
           htmlFor="input-evidence-link"
           className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
         >
-          4. Bằng chứng (Link ảnh/video hoặc tải tệp lên) <span className="text-[#DC2626]">*</span>
+          4. Bằng chứng (Link ảnh/video hoặc tải tệp lên){' '}
+          <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
+            (không bắt buộc)
+          </span>
         </label>
         <div className="relative">
           <Paperclip className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

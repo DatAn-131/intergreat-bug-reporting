@@ -80,23 +80,22 @@ test('toDirectDriveDownloadUrl và buildEvidenceDownloadName tạo link tải v�
   );
 });
 
-test('validateTicketForm bắt buộc Bộ phận, Học viên, Người báo lỗi, Bằng chứng; Link lỗi không bắt buộc nhưng phải đúng URL nếu có nhập', () => {
+test('validateTicketForm bắt buộc Bộ phận, Học viên, Người báo lỗi; Link lỗi và Bằng chứng không bắt buộc nhưng phải đúng URL nếu có nhập', () => {
   const emptyRes = validateTicketForm({});
   assert.equal(emptyRes.valid, false);
   assert.ok(emptyRes.errors.department);
   assert.ok(emptyRes.errors.studentInfo);
   assert.ok(emptyRes.errors.reporterName);
   assert.equal(emptyRes.errors.errorUrl, undefined);
-  assert.ok(emptyRes.errors.evidence);
+  assert.equal(emptyRes.errors.evidence, undefined);
 
-  const validWithoutErrorUrl = validateTicketForm({
+  const validWithoutOptional = validateTicketForm({
     department: 'AC',
     studentInfo: 'Lê Văn C - HV2001',
     reporterName: 'Minh AC',
-    evidenceLink: 'https://drive.google.com/file/d/xyz',
   });
-  assert.equal(validWithoutErrorUrl.valid, true);
-  assert.deepEqual(validWithoutErrorUrl.errors, {});
+  assert.equal(validWithoutOptional.valid, true);
+  assert.deepEqual(validWithoutOptional.errors, {});
 
   const invalidErrorUrl = validateTicketForm({
     department: 'AC',
