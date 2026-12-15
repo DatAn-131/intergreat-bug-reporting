@@ -15,6 +15,11 @@ import {
   Clock,
   CheckCircle2,
   Send,
+  MicOff,
+  VideoOff,
+  VolumeX,
+  WifiOff,
+  Lightbulb,
 } from 'lucide-react';
 import { SENDER_STORAGE_KEY } from '../config.js';
 import { addTicket, getTickets, updateTicketLocal } from '../utils/storage.js';
@@ -55,6 +60,41 @@ const SEVERITY_OPTIONS = [
   { value: 'Cao', Icon: AlertTriangle },
   { value: 'Trung bình', Icon: Clock },
   { value: 'Thấp', Icon: CheckCircle2 },
+];
+
+const COMMON_ISSUE_TEMPLATES = [
+  {
+    id: 'mic',
+    label: 'Mất Mic / Không thu tiếng',
+    Icon: MicOff,
+    template:
+      'Sự cố: Mất Mic / Không thu tiếng trong lớp học.\n- Thiết bị đang dùng: (Laptop / PC / Tai nghe rời)\n- Trình duyệt: Chrome\n- Đã kiểm tra quyền Micro nhưng vẫn không nhận tín hiệu.',
+    tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Bấm biểu tượng ổ khóa (hoặc cài đặt trang) bên trái thanh địa chỉ Chrome → bật quyền Micro (Allow) → tải lại trang (F5) và kiểm tra giắc cắm/nút mute trên tai nghe.',
+  },
+  {
+    id: 'camera',
+    label: 'Mất Camera / Không lên hình',
+    Icon: VideoOff,
+    template:
+      'Sự cố: Mất Camera / Không hiển thị hình ảnh.\n- Thiết bị đang dùng: (Webcam tích hợp / Webcam rời)\n- Đã thử bật Camera trên lớp học nhưng màn hình đen hoặc báo không tìm thấy thiết bị.',
+    tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Bấm biểu tượng ổ khóa trên thanh địa chỉ Chrome → bật quyền Camera (Allow), đồng thời đóng các ứng dụng khác đang chiếm Camera (Zalo, Zoom, Meet...) rồi tải lại trang.',
+  },
+  {
+    id: 'speaker',
+    label: 'Loa không nghe thấy / Bị rè',
+    Icon: VolumeX,
+    template:
+      'Sự cố: Loa không có tiếng hoặc âm thanh bị rè/ngắt quãng.\n- Thiết bị phát: (Loa máy tính / Tai nghe)\n- Tình trạng: Không nghe được âm thanh từ giáo viên/hệ thống.',
+    tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Kiểm tra biểu tượng Loa ở góc phải thanh Taskbar Windows để chọn đúng thiết bị đầu ra (tai nghe/loa mặc định), kiểm tra mức âm lượng và thử rút ra cắm lại tai nghe.',
+  },
+  {
+    id: 'network',
+    label: 'Không truy cập được Web / Lớp học',
+    Icon: WifiOff,
+    template:
+      'Sự cố: Không truy cập được trang web / vào lớp học bị lỗi.\n- Thông báo lỗi hiển thị trên màn hình: (VD: Không thể kết nối / Màn hình trắng / Quay vòng liên tục)\n- Thời điểm gặp lỗi: ',
+    tip: 'Mẹo kiểm tra nhanh trước khi gửi IT: Thử mở link bằng cửa sổ Ẩn danh (Ctrl + Shift + N), xóa cache trình duyệt hoặc chuyển thử sang mạng 4G/điểm phát sóng di động để kiểm tra lỗi do mạng nội bộ.',
+  },
 ];
 
 function getSeverityChipClass(sev, isSelected) {
@@ -121,6 +161,7 @@ export default function ReportFormTab({
   const [errorUrl, setErrorUrl] = useState(initialDraft.current?.errorUrl || '');
   const [evidenceLink, setEvidenceLink] = useState(initialDraft.current?.evidenceLink || '');
   const [description, setDescription] = useState(initialDraft.current?.description || '');
+  const [selectedQuickIssue, setSelectedQuickIssue] = useState(null);
   const [reporterName, setReporterName] = useState(
     initialDraft.current?.reporterName || loadSavedSender()
   );
@@ -319,7 +360,7 @@ export default function ReportFormTab({
     const validation = validateTicketForm(payload);
     if (!validation.valid) {
       setErrors(validation.errors);
-      const fieldOrder = ['department', 'studentInfo', 'errorUrl', 'evidence', 'reporterName'];
+      const fieldOrder = ['department', 'reporterName', 'studentInfo', 'errorUrl', 'evidence'];
       const firstInvalid = fieldOrder.find((key) => validation.errors[key]);
       if (firstInvalid) {
         setTimeout(() => {
@@ -461,6 +502,7 @@ export default function ReportFormTab({
     setErrorUrl('');
     setEvidenceLink('');
     setDescription('');
+    setSelectedQuickIssue(null);
     setReporterName(loadSavedSender());
     setErrors({});
     setGlobalError('');
@@ -636,13 +678,45 @@ export default function ReportFormTab({
         )}
       </div>
 
-      {/* 2. Thông tin học viên */}
+      {/* 2. Thông tin người gửi (bắt buộc) */}
+      <div id="field-group-reporterName" className="mb-4">
+        <label
+          htmlFor="input-reporter-name"
+          className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
+        >
+          2. Thông tin người gửi <span className="text-[#DC2626]">*</span>
+        </label>
+        <div className="relative">
+          <User className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            id="input-reporter-name"
+            type="text"
+            value={reporterName}
+            onChange={(e) => {
+              setReporterName(e.target.value);
+              setErrors((prev) => ({ ...prev, reporterName: '' }));
+            }}
+            placeholder="VD: Lan EC - lan.ec@intergreat.com"
+            autoComplete="name"
+            className={`w-full min-h-11 sm:min-h-[40px] pl-9 pr-3 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border rounded-[6px] outline-none transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15 ${
+              errors.reporterName ? 'border-[#DC2626]' : 'border-[#CCCCCC] dark:border-slate-600'
+            }`}
+          />
+        </div>
+        {errors.reporterName && (
+          <p className="mt-1.5 mb-0 text-[13px] font-medium text-[#DC2626] dark:text-red-400" role="alert">
+            {errors.reporterName}
+          </p>
+        )}
+      </div>
+
+      {/* 3. Thông tin học viên */}
       <div id="field-group-studentInfo" className="mb-4">
         <label
           htmlFor="input-student-info"
           className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
         >
-          2. Thông tin học viên <span className="text-[#DC2626]">*</span>
+          3. Thông tin học viên <span className="text-[#DC2626]">*</span>
         </label>
         <div className="relative">
           <User className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -668,145 +742,148 @@ export default function ReportFormTab({
         )}
       </div>
 
-      {/* 3. Link lỗi (không bắt buộc) */}
-      <div id="field-group-errorUrl" className="mb-4">
-        <label
-          htmlFor="input-error-url"
-          className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
-        >
-          3. Link lỗi{' '}
-          <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
-            (không bắt buộc)
-          </span>
-        </label>
-        <div className="relative">
-          <Link2 className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            id="input-error-url"
-            type="url"
-            value={errorUrl}
-            onChange={(e) => {
-              setErrorUrl(e.target.value);
-              setErrors((prev) => ({ ...prev, errorUrl: '' }));
-            }}
-            placeholder="VD: https://ieltsonlinetests.com/... hoặc link lớp học InterClass"
-            autoComplete="off"
-            className={`w-full min-h-11 sm:min-h-[40px] pl-9 pr-3 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border rounded-[6px] outline-none transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15 ${
-              errors.errorUrl ? 'border-[#DC2626]' : 'border-[#CCCCCC] dark:border-slate-600'
-            }`}
-          />
-        </div>
-        <p className="mt-1.5 mb-0 text-[12px] text-[#66676D] dark:text-slate-400">
-          Nếu có đường dẫn trang web bị lỗi, dán vào đây (bắt đầu bằng https:// hoặc http://). Có thể
-          bỏ trống nếu lỗi trên App hoặc không có link.
-        </p>
-        {errors.errorUrl && (
-          <p className="mt-1.5 mb-0 text-[13px] font-medium text-[#DC2626] dark:text-red-400" role="alert">
-            {errors.errorUrl}
-          </p>
-        )}
-      </div>
-
-      {/* 4. Bằng chứng */}
-      <div id="field-group-evidence" className="mb-4">
-        <label
-          htmlFor="input-evidence-link"
-          className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
-        >
-          4. Bằng chứng (Link ảnh/video hoặc tải tệp lên){' '}
-          <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
-            (không bắt buộc)
-          </span>
-        </label>
-        <div className="relative">
-          <Paperclip className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            id="input-evidence-link"
-            type="url"
-            value={evidenceLink}
-            onChange={(e) => {
-              setEvidenceLink(e.target.value);
-              setErrors((prev) => ({ ...prev, evidence: '' }));
-            }}
-            placeholder="Dán link Google Drive, Lightshot, Imgur..."
-            autoComplete="off"
-            className={`w-full min-h-11 sm:min-h-[40px] pl-9 pr-3 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border rounded-[6px] outline-none transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15 ${
-              errors.evidence ? 'border-[#DC2626]' : 'border-[#CCCCCC] dark:border-slate-600'
-            }`}
-          />
-        </div>
-
-        <div className="flex items-center gap-3 mt-2.5 px-3.5 py-3 border-[1.5px] border-dashed border-[#9899A6] dark:border-slate-600 rounded-[8px] bg-[#FAFBFC] dark:bg-slate-900/60 flex-wrap transition-all duration-200 hover:border-[#43B89C]">
-          <label
-            htmlFor="input-evidence-file"
-            className="inline-flex items-center justify-center gap-2 min-h-10 px-3.5 py-2 text-[13px] font-semibold rounded-[6px] border border-[#CCCCCC] dark:border-slate-600 bg-white dark:bg-slate-700 text-[#333333] dark:text-slate-100 hover:bg-[#F4F6F7] dark:hover:bg-slate-600 cursor-pointer transition-all duration-200"
-          >
-            <UploadCloud className="w-4 h-4 text-[#2C8A74] dark:text-[#43B89C]" />
-            <span>Chọn ảnh / video từ thiết bị</span>
+      {/* 4. Link lỗi & Bằng chứng đính kèm (không bắt buộc) */}
+      <div id="field-group-errorUrl" className="mb-5">
+        <div id="field-group-evidence">
+          <label className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5">
+            4. Link lỗi &amp; Bằng chứng đính kèm{' '}
+            <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
+              (không bắt buộc)
+            </span>
           </label>
-          <input
-            ref={fileInputRef}
-            id="input-evidence-file"
-            type="file"
-            accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm"
-            className="hidden"
-            onChange={(e) => handleEvidenceFile(e.target.files?.[0])}
-          />
-          <span className="text-[13px] text-[#66676D] dark:text-slate-400 break-words min-w-0">
-            {mediaState.fileLabel}
-          </span>
-        </div>
-        <p className="mt-1.5 mb-0 text-[12px] text-[#66676D] dark:text-slate-400">
-          Hỗ trợ ảnh (<code>.png</code>, <code>.jpg</code>, <code>.webp</code>) &amp; video (
-          <code>.mov</code>, <code>.mp4</code>, <code>.webm</code>) tối đa <strong>150MB</strong>.
-          Có thể dán ảnh trực tiếp bằng <strong>Ctrl + V</strong>.
-        </p>
 
-        {(mediaState.imageBase64 || mediaState.videoObjectUrl) && (
-          <div className="mt-2.5 flex items-start gap-3 p-2.5 border border-dashed border-[#DCE1E5] dark:border-slate-700 rounded-[6px] bg-[#F9FAFB] dark:bg-slate-900 flex-wrap">
-            {mediaState.mediaKind === 'image' && mediaState.imageBase64 && (
-              <img
-                src={mediaState.imageBase64}
-                alt="Xem trước ảnh bằng chứng"
-                className="max-w-[220px] max-h-[150px] rounded-[6px] object-cover border border-[#DCE1E5] dark:border-slate-700 bg-black"
-              />
-            )}
-            {mediaState.mediaKind === 'video' && mediaState.videoObjectUrl && (
-              <video
-                src={mediaState.videoObjectUrl}
-                controls
-                playsInline
-                className="max-w-[220px] max-h-[150px] rounded-[6px] object-cover border border-[#DCE1E5] dark:border-slate-700 bg-black"
-              />
-            )}
-            <div className="flex flex-col items-start gap-2">
-              <span className="text-[13px] text-[#66676D] dark:text-slate-300 break-all">
-                {mediaState.previewMeta}
-              </span>
-              <button
-                type="button"
-                onClick={() => clearMedia()}
-                className="px-2.5 py-1.5 text-[12px] font-semibold rounded-[4px] border border-[#FECACA] dark:border-red-800 bg-[#FEF2F2] dark:bg-red-950/60 text-[#DC2626] dark:text-red-300 cursor-pointer"
+          <div className="p-3 sm:p-3.5 rounded-[8px] border border-[#DCE1E5] dark:border-slate-700 bg-[#FAFBFC] dark:bg-slate-900/40 flex flex-col gap-3">
+            <div>
+              <label
+                htmlFor="input-error-url"
+                className="block text-[12.5px] font-semibold text-[#66676D] dark:text-slate-300 mb-1"
               >
-                Xóa tệp
-              </button>
+                Link vị trí lỗi (URL trang web / lớp học)
+              </label>
+              <div className="relative">
+                <Link2 className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="input-error-url"
+                  type="url"
+                  value={errorUrl}
+                  onChange={(e) => {
+                    setErrorUrl(e.target.value);
+                    setErrors((prev) => ({ ...prev, errorUrl: '' }));
+                  }}
+                  placeholder="VD: https://ieltsonlinetests.com/... hoặc link lớp học InterClass"
+                  autoComplete="off"
+                  className={`w-full min-h-11 sm:min-h-[40px] pl-9 pr-3 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border rounded-[6px] outline-none transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15 ${
+                    errors.errorUrl ? 'border-[#DC2626]' : 'border-[#CCCCCC] dark:border-slate-600'
+                  }`}
+                />
+              </div>
+              {errors.errorUrl && (
+                <p className="mt-1 mb-0 text-[13px] font-medium text-[#DC2626] dark:text-red-400" role="alert">
+                  {errors.errorUrl}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="input-evidence-link"
+                className="block text-[12.5px] font-semibold text-[#66676D] dark:text-slate-300 mb-1"
+              >
+                Link ảnh/video minh chứng hoặc tải tệp từ máy
+              </label>
+              <div className="relative">
+                <Paperclip className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="input-evidence-link"
+                  type="url"
+                  value={evidenceLink}
+                  onChange={(e) => {
+                    setEvidenceLink(e.target.value);
+                    setErrors((prev) => ({ ...prev, evidence: '' }));
+                  }}
+                  placeholder="Dán link Google Drive, Lightshot, Imgur..."
+                  autoComplete="off"
+                  className={`w-full min-h-11 sm:min-h-[40px] pl-9 pr-3 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border rounded-[6px] outline-none transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15 ${
+                    errors.evidence ? 'border-[#DC2626]' : 'border-[#CCCCCC] dark:border-slate-600'
+                  }`}
+                />
+              </div>
+
+              <div className="flex items-center gap-3 mt-2 px-3.5 py-2.5 border-[1.5px] border-dashed border-[#9899A6] dark:border-slate-600 rounded-[8px] bg-white dark:bg-slate-900/70 flex-wrap transition-all duration-200 hover:border-[#43B89C]">
+                <label
+                  htmlFor="input-evidence-file"
+                  className="inline-flex items-center justify-center gap-2 min-h-10 px-3.5 py-2 text-[13px] font-semibold rounded-[6px] border border-[#CCCCCC] dark:border-slate-600 bg-[#FAFBFC] dark:bg-slate-700 text-[#333333] dark:text-slate-100 hover:bg-[#F4F6F7] dark:hover:bg-slate-600 cursor-pointer transition-all duration-200"
+                >
+                  <UploadCloud className="w-4 h-4 text-[#2C8A74] dark:text-[#43B89C]" />
+                  <span>Chọn ảnh / video từ thiết bị</span>
+                </label>
+                <input
+                  ref={fileInputRef}
+                  id="input-evidence-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm"
+                  className="hidden"
+                  onChange={(e) => handleEvidenceFile(e.target.files?.[0])}
+                />
+                <span className="text-[13px] text-[#66676D] dark:text-slate-400 break-words min-w-0">
+                  {mediaState.fileLabel}
+                </span>
+              </div>
+              <p className="mt-1.5 mb-0 text-[12px] text-[#66676D] dark:text-slate-400">
+                Hỗ trợ ảnh (<code>.png</code>, <code>.jpg</code>, <code>.webp</code>) &amp; video (
+                <code>.mov</code>, <code>.mp4</code>, <code>.webm</code>) tối đa <strong>150MB</strong>.
+                Có thể dán ảnh trực tiếp bằng <strong>Ctrl + V</strong>.
+              </p>
+
+              {(mediaState.imageBase64 || mediaState.videoObjectUrl) && (
+                <div className="mt-2.5 flex items-start gap-3 p-2.5 border border-dashed border-[#DCE1E5] dark:border-slate-700 rounded-[6px] bg-white dark:bg-slate-900 flex-wrap">
+                  {mediaState.mediaKind === 'image' && mediaState.imageBase64 && (
+                    <img
+                      src={mediaState.imageBase64}
+                      alt="Xem trước ảnh bằng chứng"
+                      className="max-w-[220px] max-h-[150px] rounded-[6px] object-cover border border-[#DCE1E5] dark:border-slate-700 bg-black"
+                    />
+                  )}
+                  {mediaState.mediaKind === 'video' && mediaState.videoObjectUrl && (
+                    <video
+                      src={mediaState.videoObjectUrl}
+                      controls
+                      playsInline
+                      className="max-w-[220px] max-h-[150px] rounded-[6px] object-cover border border-[#DCE1E5] dark:border-slate-700 bg-black"
+                    />
+                  )}
+                  <div className="flex flex-col items-start gap-2">
+                    <span className="text-[13px] text-[#66676D] dark:text-slate-300 break-all">
+                      {mediaState.previewMeta}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => clearMedia()}
+                      className="px-2.5 py-1.5 text-[12px] font-semibold rounded-[4px] border border-[#FECACA] dark:border-red-800 bg-[#FEF2F2] dark:bg-red-950/60 text-[#DC2626] dark:text-red-300 cursor-pointer"
+                    >
+                      Xóa tệp
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {errors.evidence && (
+                <p className="mt-1.5 mb-0 text-[13px] font-medium text-[#DC2626] dark:text-red-400" role="alert">
+                  {errors.evidence}
+                </p>
+              )}
             </div>
           </div>
-        )}
-
-        {errors.evidence && (
-          <p className="mt-1.5 mb-0 text-[13px] font-medium text-[#DC2626] dark:text-red-400" role="alert">
-            {errors.evidence}
-          </p>
-        )}
+        </div>
       </div>
 
-      {/* Mức độ ảnh hưởng */}
+      {/* 5. Mức độ ảnh hưởng & Mô tả lỗi (kèm Lỗi thường gặp) */}
       <div className="mb-5">
         <label className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-2">
-          Mức độ ảnh hưởng
+          5. Mức độ ảnh hưởng &amp; Mô tả lỗi (kèm Lỗi thường gặp) <span className="text-[#DC2626]">*</span>
         </label>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" role="radiogroup" aria-label="Chọn mức độ lỗi">
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3.5" role="radiogroup" aria-label="Chọn mức độ lỗi">
           {SEVERITY_OPTIONS.map((opt) => {
             const SevIcon = opt.Icon;
             return (
@@ -823,60 +900,65 @@ export default function ReportFormTab({
             );
           })}
         </div>
-      </div>
 
-      {/* Người báo lỗi (bắt buộc) */}
-      <div id="field-group-reporterName" className="mb-5">
-        <label
-          htmlFor="input-reporter-name"
-          className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
-        >
-          Người báo lỗi <span className="text-[#DC2626]">*</span>
-        </label>
-        <div className="relative">
-          <User className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            id="input-reporter-name"
-            type="text"
-            value={reporterName}
-            onChange={(e) => {
-              setReporterName(e.target.value);
-              setErrors((prev) => ({ ...prev, reporterName: '' }));
-            }}
-            placeholder="VD: Lan EC"
-            autoComplete="name"
-            className={`w-full min-h-11 sm:min-h-[40px] pl-9 pr-3 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border rounded-[6px] outline-none transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15 ${
-              errors.reporterName ? 'border-[#DC2626]' : 'border-[#CCCCCC] dark:border-slate-600'
-            }`}
-          />
+        {/* Chọn nhanh Lỗi thường gặp */}
+        <div className="mb-3">
+          <div className="text-[12.5px] font-semibold text-[#66676D] dark:text-slate-300 mb-1.5">
+            Chọn nhanh Lỗi thường gặp (tự điền mẫu mô tả &amp; gợi ý kiểm tra):
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {COMMON_ISSUE_TEMPLATES.map((issue) => {
+              const IssueIcon = issue.Icon;
+              const isSelected = selectedQuickIssue === issue.id;
+              return (
+                <button
+                  key={issue.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setSelectedQuickIssue(issue.id);
+                    setDescription(issue.template);
+                  }}
+                  className={`min-h-10 px-3 py-2 rounded-[6px] border text-left text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-all duration-200 ${
+                    isSelected
+                      ? 'border-[#43B89C] bg-[#EBF8F5] dark:bg-teal-950/60 text-[#2C8A74] dark:text-[#43B89C]'
+                      : 'border-[#DCE1E5] dark:border-slate-600 bg-white dark:bg-slate-900 text-[#333333] dark:text-slate-200 hover:border-[#43B89C] hover:bg-[#FAFBFC] dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <IssueIcon className="w-4 h-4 shrink-0" />
+                  <span>{issue.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedQuickIssue && (() => {
+            const activeIssue = COMMON_ISSUE_TEMPLATES.find((i) => i.id === selectedQuickIssue);
+            if (!activeIssue) return null;
+            return (
+              <div className="mt-2.5 px-3 py-2.5 rounded-[6px] border border-[#FDE68A] dark:border-amber-800 bg-[#FFFBEB] dark:bg-amber-950/40 text-[#92400E] dark:text-amber-200 text-[12.5px] leading-relaxed flex items-start gap-2">
+                <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706] dark:text-amber-400" />
+                <span>{activeIssue.tip}</span>
+              </div>
+            );
+          })()}
         </div>
-        {errors.reporterName && (
-          <p className="mt-1.5 mb-0 text-[13px] font-medium text-[#DC2626] dark:text-red-400" role="alert">
-            {errors.reporterName}
-          </p>
-        )}
-      </div>
 
-      <div className="flex items-center my-5 text-[#66676D] dark:text-slate-400 text-[12px] font-semibold uppercase tracking-wider before:content-[''] before:flex-1 before:h-px before:bg-[#DCE1E5] dark:before:bg-slate-700 after:content-[''] after:flex-1 after:h-px after:bg-[#DCE1E5] dark:after:bg-slate-700">
-        <span className="px-2.5">Thông tin bổ sung (không bắt buộc)</span>
-      </div>
-
-      <div className="mb-5">
         <label
           htmlFor="input-description"
-          className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
+          className="block text-[13px] font-semibold text-[#66676D] dark:text-slate-300 mb-1.5"
         >
-          Mô tả thêm
+          Mô tả chi tiết lỗi
         </label>
         <div className="relative">
           <MessageSquarePlus className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-3 pointer-events-none" />
           <textarea
             id="input-description"
-            rows={3}
+            rows={4}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Mô tả ngắn thao tác trước khi gặp lỗi (tùy chọn)..."
-            className="w-full pl-9 pr-3 py-2.5 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border border-[#CCCCCC] dark:border-slate-600 rounded-[6px] outline-none resize-y min-h-[82px] transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15"
+            placeholder="Mô tả ngắn thao tác trước khi gặp lỗi hoặc chọn nhanh thẻ lỗi thường gặp phía trên..."
+            className="w-full pl-9 pr-3 py-2.5 text-[14px] text-[#333333] dark:text-slate-100 bg-white dark:bg-slate-900 border border-[#CCCCCC] dark:border-slate-600 rounded-[6px] outline-none resize-y min-h-[96px] transition-all duration-200 focus:border-[#3B82F6] focus:ring-2 focus:ring-[#3B82F6]/15"
           />
         </div>
       </div>
