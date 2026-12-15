@@ -236,7 +236,10 @@ export function validateTicketForm(input) {
     errors.severity = 'Mức độ lỗi không hợp lệ.';
   }
 
-  if (!studentInfo) {
+  const isEcOrB2b = department === 'EC' || department === 'B2B';
+  const isStudentRequired = !isEcOrB2b;
+
+  if (isStudentRequired && !studentInfo) {
     errors.studentInfo = 'Vui lòng nhập thông tin học viên (Tên / Mã HV / Lớp).';
   }
 
@@ -250,8 +253,7 @@ export function validateTicketForm(input) {
 
   const hasLink = Boolean(evidenceLink);
   const hasMedia = Boolean(evidenceImageBase64 || evidenceVideoName);
-  const isEvidenceRequired = department === 'EC' || department === 'B2B';
-  if (isEvidenceRequired && !hasLink && !hasMedia) {
+  if (isEcOrB2b && !hasLink && !hasMedia) {
     errors.evidence =
       'Bộ phận EC và B2B bắt buộc phải đính kèm link hoặc ảnh/video minh chứng lỗi.';
   } else if (hasLink && !isValidHttpUrl(evidenceLink)) {

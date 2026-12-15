@@ -80,7 +80,7 @@ test('toDirectDriveDownloadUrl và buildEvidenceDownloadName tạo link tải v�
   );
 });
 
-test('validateTicketForm bắt buộc Bộ phận, Học viên, Người báo lỗi; EC/B2B bắt buộc minh chứng còn GV/AC không bắt buộc', () => {
+test('validateTicketForm bắt buộc Học viên với GV/AC và bắt buộc minh chứng với EC/B2B', () => {
   const emptyRes = validateTicketForm({});
   assert.equal(emptyRes.valid, false);
   assert.ok(emptyRes.errors.department);
@@ -97,6 +97,13 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Người báo l�
   assert.equal(validGvWithoutEvidence.valid, true);
   assert.deepEqual(validGvWithoutEvidence.errors, {});
 
+  const invalidGvWithoutStudent = validateTicketForm({
+    department: 'GV',
+    reporterName: 'Minh GV',
+  });
+  assert.equal(invalidGvWithoutStudent.valid, false);
+  assert.ok(invalidGvWithoutStudent.errors.studentInfo);
+
   const validAcWithoutEvidence = validateTicketForm({
     department: 'AC',
     studentInfo: 'Lê Văn C - HV2001',
@@ -107,31 +114,38 @@ test('validateTicketForm bắt buộc Bộ phận, Học viên, Người báo l�
 
   const invalidEcWithoutEvidence = validateTicketForm({
     department: 'EC',
-    studentInfo: 'Nguyễn Văn A - HV1024',
     reporterName: 'Lan EC',
   });
   assert.equal(invalidEcWithoutEvidence.valid, false);
+  assert.equal(invalidEcWithoutEvidence.errors.studentInfo, undefined);
   assert.equal(
     invalidEcWithoutEvidence.errors.evidence,
     'Bộ phận EC và B2B bắt buộc phải đính kèm link hoặc ảnh/video minh chứng lỗi.'
   );
 
+  const validEcWithoutStudent = validateTicketForm({
+    department: 'EC',
+    reporterName: 'Lan EC',
+    evidenceLink: 'https://drive.google.com/file/d/ec-1',
+  });
+  assert.equal(validEcWithoutStudent.valid, true);
+  assert.deepEqual(validEcWithoutStudent.errors, {});
+
+  const validB2bWithoutStudent = validateTicketForm({
+    department: 'B2B',
+    reporterName: 'Hùng B2B',
+    evidenceImageBase64: 'data:image/png;base64,abc',
+  });
+  assert.equal(validB2bWithoutStudent.valid, true);
+  assert.deepEqual(validB2bWithoutStudent.errors, {});
+
   const invalidB2bWithoutEvidence = validateTicketForm({
     department: 'B2B',
-    studentInfo: 'Công ty ABC',
     reporterName: 'Hùng B2B',
   });
   assert.equal(invalidB2bWithoutEvidence.valid, false);
+  assert.equal(invalidB2bWithoutEvidence.errors.studentInfo, undefined);
   assert.ok(invalidB2bWithoutEvidence.errors.evidence);
-
-  const validEcWithImage = validateTicketForm({
-    department: 'EC',
-    studentInfo: 'Nguyễn Văn A - HV1024',
-    reporterName: 'Lan EC',
-    evidenceImageBase64: 'data:image/png;base64,abc',
-  });
-  assert.equal(validEcWithImage.valid, true);
-  assert.deepEqual(validEcWithImage.errors, {});
 
   const invalidErrorUrl = validateTicketForm({
     department: 'AC',

@@ -625,7 +625,12 @@ export default function ReportFormTab({
                 aria-pressed={selected}
                 onClick={() => {
                   setDepartment(opt.code);
-                  setErrors((prev) => ({ ...prev, department: '', evidence: '' }));
+                  setErrors((prev) => ({
+                    ...prev,
+                    department: '',
+                    studentInfo: '',
+                    evidence: '',
+                  }));
                 }}
                 className={`relative min-h-11 p-3 rounded-[8px] border text-left flex flex-col items-start gap-2 cursor-pointer transition-all duration-200 ${
                   selected
@@ -713,7 +718,14 @@ export default function ReportFormTab({
           htmlFor="input-student-info"
           className="block text-[14px] font-semibold text-[#333333] dark:text-slate-100 mb-1.5"
         >
-          3. Thông tin học viên <span className="text-[#DC2626]">*</span>
+          3. Thông tin học viên{' '}
+          {isEvidenceRequired ? (
+            <span className="font-normal text-[12.5px] text-[#66676D] dark:text-slate-400">
+              (không bắt buộc — có thể bỏ trống nếu báo lỗi máy cá nhân)
+            </span>
+          ) : (
+            <span className="text-[#DC2626]">*</span>
+          )}
         </label>
         <div className="relative">
           <User className="w-4 h-4 text-[#66676D] dark:text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
